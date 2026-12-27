@@ -32,4 +32,8 @@ public enum TransportError: Error, Equatable, Sendable {
     case messageTooLarge(bytes: Int, limit: Int)
     case connectionClosed
     case handshakeFailed(String)
+
+    var isTooLarge: Bool {
+        if case .messageTooLarge = self { true } else { false }
+    }
 }

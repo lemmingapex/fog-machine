@@ -329,6 +329,9 @@ public actor FogNode {
             for await message in messages {
                 do {
                     try await transport.send(message, to: peer)
+                } catch let error as TransportError where error.isTooLarge {
+                    // The connection is fine. The affected pieces will be processed elsewhere.
+                    await self?.emit(.log("Skipped a message to \(peer.short): \(error)"))
                 } catch {
                     if Task.isCancelled { return }
                     await self?.sendFailed(to: peer, error)
