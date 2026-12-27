@@ -99,7 +99,7 @@ struct MapImageTests {
         let bounds = try #require(GeoBounds(south: 0, west: 0, north: 1, east: 1))
         let gray = try #require(
             MapImage.render(width: 200, height: 200, bounds: bounds) { _, _ in
-                Color(red: 0.5, green: 0.5, blue: 0.5)
+                MapColor(red: 0.5, green: 0.5, blue: 0.5)
             }
         )
         let northeast = Coordinate(latitude: 0.9, longitude: 0.8)
@@ -116,7 +116,7 @@ struct MapImageTests {
         let bounds = try #require(GeoBounds(south: 0, west: 0, north: 1, east: 1))
         let image = try #require(
             MapImage.render(width: 2, height: 2, bounds: bounds) { south, east in
-                Color(red: south < 0.5 ? 1 : 0, green: east < 0.5 ? 1 : 0, blue: 0)
+                MapColor(red: south < 0.5 ? 1 : 0, green: east < 0.5 ? 1 : 0, blue: 0)
             }
         )
         let bytes = [UInt8](try #require(image.dataProvider?.data) as Data)

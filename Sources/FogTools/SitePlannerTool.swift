@@ -192,9 +192,9 @@ public struct SitePlan: Sendable, Equatable {
         guard let bounds else { return nil }
         return MapImage.render(gridRows: rows, columns: columns, bounds: bounds, background: background) {
             switch sitesInView[$0] {
-            case 0: Color(red: 0, green: 0, blue: 0, alpha: 0)
-            case 1: Color(red: 0.1, green: 0.8, blue: 0.3, alpha: 0.45)
-            default: Color(red: 0.1, green: 0.45, blue: 1, alpha: 0.5)
+            case 0: MapColor(red: 0, green: 0, blue: 0, alpha: 0)
+            case 1: MapColor(red: 0.1, green: 0.8, blue: 0.3, alpha: 0.45)
+            default: MapColor(red: 0.1, green: 0.45, blue: 1, alpha: 0.5)
             }
         }
     }
@@ -225,7 +225,7 @@ extension MapImage {
         columns: Int,
         bounds: GeoBounds,
         background: ElevationGrid?,
-        color: (Int) -> Color
+        color: (Int) -> MapColor
     ) -> CGImage? {
         let scale = max(1, 900 / max(rows, columns))
         return render(width: columns * scale, height: rows * scale, bounds: bounds) { south, east in

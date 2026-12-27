@@ -24,8 +24,13 @@ struct AreaOptions: ParsableArguments {
     )
     var center: Coordinate
 
-    @Option(help: ArgumentHelp("Distance from the center to the edges.", valueName: "km"))
-    var radius: Double = 6
+    @Option(
+        help: ArgumentHelp(
+            "Distance from the center to the edges. Chosen to suit the job by default.",
+            valueName: "km"
+        )
+    )
+    var radius: Double?
 
     @Flag(help: "Keep elevations below zero, for places such as Death Valley. Normally treated as sea.")
     var landBelowSeaLevel = false
@@ -33,8 +38,9 @@ struct AreaOptions: ParsableArguments {
     @OptionGroup
     var tiles: TileOptions
 
-    func elevations() async throws -> ElevationGrid {
-        guard let bounds = GeoBounds(center: center, radius: radius * 1000) else {
+    /// - Parameter defaultRadius: Used if none was given, in meters.
+    func elevations(defaultRadius: Double) async throws -> ElevationGrid {
+        guard let bounds = GeoBounds(center: center, radius: radius.map { $0 * 1000 } ?? defaultRadius) else {
             throw TerrainError.invalidArea
         }
         do {
@@ -78,7 +84,7 @@ struct PlanCommand: AsyncParsableCommand {
     @OptionGroup var job: JobOptions
 
     func run() async throws {
-        let grid = try await area.elevations()
+        let grid = try await area.elevations(defaultRadius: 6000)
         let sight = LineOfSight(observerHeight: height, targetHeight: targetHeight, range: range * 1000)
         let input = SitePlannerTool.Input(grid: grid, sight: sight, sites: sites, candidates: candidates)
         let plan = try await job.run(SitePlannerTool(), input: input)
@@ -130,11 +136,15 @@ struct SearchAreaCommand: AsyncParsableCommand {
     @OptionGroup var job: JobOptions
 
     func run() async throws {
-        let grid = try await area.elevations()
+        guard hours > 0, hours <= 240 else { throw ValidationError("--hours must be from 0 to 240.") }
+        let model = WalkModel(hours: hours)
+        // Leave room around the starting point, which isn't necessarily in the center.
+        let offset = lastSeen.map { Geodesy.distance(from: area.center, to: $0) } ?? 0
+        let grid = try await area.elevations(defaultRadius: model.suggestedRadius + offset)
         let input = SearchAreaTool.Input(
             grid: grid,
             start: lastSeen ?? area.center,
-            model: WalkModel(hours: hours),
+            model: model,
             walkers: walkers,
             seed: seed
         )

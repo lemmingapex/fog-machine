@@ -144,10 +144,10 @@ public struct SearchArea: Sendable, Equatable {
             bounds: bounds,
             background: background
         ) {
-            if half[$0] { return Color(red: 0.9, green: 0.1, blue: 0.1, alpha: 0.6) }
-            if threeQuarters[$0] { return Color(red: 1, green: 0.5, blue: 0, alpha: 0.5) }
-            if most[$0] { return Color(red: 1, green: 0.9, blue: 0.1, alpha: 0.4) }
-            return Color(red: 0, green: 0, blue: 0, alpha: 0)
+            if half[$0] { return MapColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 0.6) }
+            if threeQuarters[$0] { return MapColor(red: 1, green: 0.5, blue: 0, alpha: 0.5) }
+            if most[$0] { return MapColor(red: 1, green: 0.9, blue: 0.1, alpha: 0.4) }
+            return MapColor(red: 0, green: 0, blue: 0, alpha: 0)
         }
     }
 }

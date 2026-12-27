@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-public struct Color: Hashable, Sendable {
+public struct MapColor: Hashable, Sendable {
     public var red: Double
     public var green: Double
     public var blue: Double
@@ -18,13 +18,13 @@ public struct Color: Hashable, Sendable {
     }
 
     /// This color painted on top of another.
-    public func over(_ background: Color) -> Color {
+    public func over(_ background: MapColor) -> MapColor {
         let total = alpha + background.alpha * (1 - alpha)
-        guard total > 0 else { return Color(red: 0, green: 0, blue: 0, alpha: 0) }
+        guard total > 0 else { return MapColor(red: 0, green: 0, blue: 0, alpha: 0) }
         func blend(_ top: Double, _ bottom: Double) -> Double {
             (top * alpha + bottom * background.alpha * (1 - alpha)) / total
         }
-        return Color(
+        return MapColor(
             red: blend(red, background.red),
             green: blend(green, background.green),
             blue: blend(blue, background.blue),
@@ -33,12 +33,12 @@ public struct Color: Hashable, Sendable {
     }
 
     /// A color somewhere along a series of evenly spaced colors.
-    public static func ramp(_ colors: [Color], at position: Double) -> Color {
+    public static func ramp(_ colors: [MapColor], at position: Double) -> MapColor {
         let scaled = min(max(position, 0), 1) * Double(colors.count - 1)
         let index = min(Int(scaled), colors.count - 2)
         let fraction = scaled - Double(index)
         let (a, b) = (colors[index], colors[index + 1])
-        return Color(
+        return MapColor(
             red: a.red + (b.red - a.red) * fraction,
             green: a.green + (b.green - a.green) * fraction,
             blue: a.blue + (b.blue - a.blue) * fraction,
@@ -61,7 +61,7 @@ public enum MapImage {
         width: Int,
         height: Int,
         bounds: GeoBounds,
-        color: (_ south: Double, _ east: Double) -> Color
+        color: (_ south: Double, _ east: Double) -> MapColor
     ) -> CGImage? {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         for y in 0..<height {
@@ -113,7 +113,7 @@ public enum MapImage {
         in bounds: GeoBounds,
         atSouth south: Double,
         east: Double
-    ) -> Color {
+    ) -> MapColor {
         let latitude = bounds.north - south * (bounds.north - bounds.south)
         let degreesEast = Coordinate.normalized(bounds.west - grid.west) + east * (bounds.east - bounds.west)
         let row = min(max(Int(((grid.north - latitude) / grid.step).rounded()), 0), grid.rows - 1)
@@ -128,7 +128,7 @@ public enum MapImage {
         let normal = 1 / (1 + slopeEast * slopeEast + slopeNorth * slopeNorth).squareRoot()
         let light = max(0, normal * (0.7071 + 0.5 * slopeEast - 0.5 * slopeNorth))
         let shade = 0.25 + 0.75 * light
-        return Color(red: shade, green: shade, blue: shade)
+        return MapColor(red: shade, green: shade, blue: shade)
     }
 
     /// Draws numbered markers on an image made by ``render(width:height:bounds:color:)``.

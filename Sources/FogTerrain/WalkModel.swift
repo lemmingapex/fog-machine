@@ -61,6 +61,14 @@ public struct WalkModel: Hashable, Codable, Sendable {
     /// The farthest anyone can get, in meters. Reached by going slightly downhill all the way.
     public var maximumDistance: Double { Self.speed(onSlope: -0.05) * pace * hours * 3600 }
 
+    /// How large an area to simulate, in meters from the start, so that hardly anyone leaves it.
+    public var suggestedRadius: Double {
+        let distanceWalked = maximumDistance
+        // Changing direction at random makes the typical distance from the start grow with the square root.
+        let typical = (2 * persistence * distanceWalked).squareRoot()
+        return min(max(4 * typical, 1000), distanceWalked + 500)
+    }
+
     /// Simulates some of the walkers and counts where they end up.
     ///
     /// Each walker has its own random numbers, derived from the seed and its index. The combined result is

@@ -37,7 +37,7 @@ if sharedCode == nil {
     print("Then press Return to start.")
     _ = readLine()
 
-    let result = try await node.run(PrimeCounter(), input: 20_000_000)
+    let result = try await node.run(PrimeCounter(), input: 5_000_000)
     print("Found \(result.output) prime numbers in \(result.statistics.elapsedSeconds) seconds.")
     for helper in result.statistics.contributions.values {
         print("  \(helper.name): \(helper.pieces) pieces")
@@ -45,5 +45,7 @@ if sharedCode == nil {
     await node.stop()
 } else {
     print("Helping. Press Control-C to stop.")
-    for await event in await node.events() { print(event) }
+    for await event in await node.events() {
+        if case .peerConnected(let peer) = event { print("Connected to \(peer.name).") }
+    }
 }

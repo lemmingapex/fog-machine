@@ -72,6 +72,15 @@ struct WalkModelTests {
         #expect(abs(ratio - 1) < 0.08, "\(ratio)")
     }
 
+    @Test(arguments: [0.2, 2, 12]) func suggestedRadiusIsLargeEnough(hours: Double) {
+        let model = WalkModel(hours: hours, stoppingRate: 0)
+        let side = 2 * Int(model.suggestedRadius / 92) + 1
+        let grid = makeGrid(rows: side, columns: side * 4 / 3)
+        let start = GridCell(row: grid.rows / 2, column: grid.columns / 2)
+        let map = simulate(model, grid, from: start, walkers: 0..<2000)
+        #expect(map.outside <= 4)
+    }
+
     @Test func cliffsStopWalkers() {
         // A plateau surrounded by a drop of 1000 meters.
         let grid = makeGrid(rows: 61, columns: 61) { row, column in
