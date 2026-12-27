@@ -1,0 +1,451 @@
+import Foundation
+
+/// A device in a group of devices that help each other.
+///
+/// Create a node with the tools it supports, start it, and call ``run(_:input:progress:)``. The job is shared
+/// with every connected peer that supports the same tool. With no peers, everything runs locally.
+///
+/// ```swift
+/// let node = FogNode(name: "My Mac", transport: transport, tools: [MyTool()])
+/// try await node.start()
+/// let result = try await node.run(MyTool(), input: input)
+/// ```
+///
+/// A node can be started once. To reconnect after ``stop()``, create a new node.
+public actor FogNode {
+    /// What this node tells its peers about itself.
+    public nonisolated let info: PeerInfo
+
+    private enum Phase { case idle, running, stopped }
+
+    /// A connected peer.
+    private struct Peer {
+        /// Known once the peer has introduced itself.
+        var info: PeerInfo?
+        let outbox: AsyncStream<Data>.Continuation
+        let sender: Task<Void, Never>
+    }
+
+    private let transport: any Transport
+    private let tools: [ToolID: RegisteredTool]
+    private let limiter: SlotLimiter
+    private let clock = ContinuousClock()
+
+    private var phase = Phase.idle
+    private var receiver: Task<Void, Never>?
+    private var connections: [PeerID: Peer] = [:]
+    /// Jobs started on this node.
+    private var jobs: [JobID: Job] = [:]
+    /// Jobs started on other nodes that this node is helping with.
+    private var hostedJobs: [HostedJob.Key: HostedJob] = [:]
+    private var subscribers: [UUID: AsyncStream<FogEvent>.Continuation] = [:]
+
+    /// - Parameters:
+    ///   - name: Shown to other people in the group.
+    ///   - tools: The tools this node can process work for.
+    ///   - slots: How many pieces to process at once. Defaults to the number of processor cores.
+    public init(name: String, transport: any Transport, tools: [any FogTool], slots: Int? = nil) {
+        var registered: [ToolID: RegisteredTool] = [:]
+        for tool in tools {
+            let (id, entry) = Self.register(tool)
+            registered[id] = entry
+        }
+        let slots = max(1, slots ?? ProcessInfo.processInfo.activeProcessorCount)
+        self.transport = transport
+        self.tools = registered
+        limiter = SlotLimiter(slots: slots)
+        info = PeerInfo(
+            id: transport.localID,
+            name: name,
+            system: PeerInfo.currentSystem,
+            slots: slots,
+            tools: Set(registered.keys)
+        )
+    }
+
+    private static func register<Tool: FogTool>(_ tool: Tool) -> (ToolID, RegisteredTool) {
+        (Tool.id, RegisteredTool(tool))
+    }
+
+    deinit {
+        receiver?.cancel()
+        for connection in connections.values { connection.sender.cancel() }
+        // Without this, peers would keep sending work to a node that no longer exists.
+        Task { [transport] in await transport.stop() }
+    }
+
+    // MARK: Lifecycle
+
+    /// Starts looking for peers and accepting work from them.
+    public func start() async throws {
+        guard phase == .idle else { throw FogError.notRunning }
+        phase = .running
+        let events = transport.events
+        receiver = Task { [weak self] in
+            for await event in events { await self?.handle(event) }
+        }
+        do {
+            try await transport.start()
+        } catch {
+            await stop()
+            throw error
+        }
+    }
+
+    /// Leaves the group. Jobs running on this node throw ``FogError/notRunning``.
+    public func stop() async {
+        guard phase != .stopped else { return }
+        phase = .stopped
+        for job in jobs.values { finish(job, .failure(FogError.notRunning)) }
+        for peer in connections.keys { dropPeer(peer) }
+        receiver?.cancel()
+        await transport.stop()
+        for subscriber in subscribers.values { subscriber.finish() }
+        subscribers = [:]
+    }
+
+    /// Connected peers, sorted by name.
+    public var peers: [PeerInfo] {
+        connections.values.compactMap(\.info).sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+    }
+
+    /// Peers joining and leaving, and log messages. Each call returns an independent stream.
+    public func events() -> AsyncStream<FogEvent> {
+        let (stream, continuation) = AsyncStream<FogEvent>.makeStream(bufferingPolicy: .bufferingNewest(1000))
+        guard phase != .stopped else {
+            continuation.finish()
+            return stream
+        }
+        let id = UUID()
+        subscribers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.unsubscribe(id) }
+        }
+        return stream
+    }
+
+    private func unsubscribe(_ id: UUID) { subscribers[id] = nil }
+
+    private func emit(_ event: FogEvent) {
+        for subscriber in subscribers.values { subscriber.yield(event) }
+    }
+
+    // MARK: Running jobs
+
+    /// Runs a job on this node and every connected peer that supports the tool.
+    ///
+    /// Peers that join while the job is running help too. If a peer leaves, its unfinished pieces are processed
+    /// by the others. Cancelling the surrounding task cancels the job everywhere.
+    ///
+    /// - Parameter progress: Called after each finished piece, on an arbitrary thread.
+    /// - Throws: Any error thrown by the tool on this node, `CancellationError`, or ``FogError``.
+    public func run<Tool: FogTool>(
+        _ tool: Tool,
+        input: Tool.Input,
+        progress: (@Sendable (JobProgress) -> Void)? = nil
+    ) async throws -> JobResult<Tool.Output> {
+        guard phase == .running else { throw FogError.notRunning }
+        let started = clock.now
+
+        // Several pieces per slot, so that fast devices can take more of them than slow ones.
+        let helpers = connections.values.compactMap(\.info).filter { $0.tools.contains(Tool.id) }
+        let suggestedPieces = 4 * helpers.reduce(info.slots) { $0 + $1.slots }
+        let works = try await withTaskExecutorPreference(ComputeExecutor.shared) {
+            try tool.split(input, into: suggestedPieces)
+        }
+        try Task.checkCancellation()
+        guard phase == .running else { throw FogError.notRunning }
+
+        let job = Job(tool: tool, input: input, works: works, local: info, progress: progress)
+        let id = job.id
+        if !works.isEmpty {
+            jobs[id] = job
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    job.continuation = continuation
+                    job.ticker = Task { [weak self] in
+                        while !Task.isCancelled {
+                            try? await Task.sleep(for: .milliseconds(200))
+                            await self?.assignPieces(ofJob: id)
+                        }
+                    }
+                    assignPieces(of: job)
+                }
+            } onCancel: {
+                Task { await self.cancelJob(id) }
+            }
+        }
+
+        let partials = try job.partials.map { partial in
+            guard let partial = partial as? Tool.Partial else { throw FogError.invalidPartial }
+            return partial
+        }
+        let output = try await withTaskExecutorPreference(ComputeExecutor.shared) {
+            try tool.merge(partials, input: input)
+        }
+        let statistics = JobStatistics(
+            elapsedSeconds: started.duration(to: clock.now).seconds,
+            pieces: works.count,
+            contributions: job.contributions
+        )
+        return JobResult(output: output, statistics: statistics)
+    }
+
+    private func cancelJob(_ id: JobID) {
+        if let job = jobs[id] { finish(job, .failure(CancellationError())) }
+    }
+
+    private func assignPieces(ofJob id: JobID) {
+        if let job = jobs[id] { assignPieces(of: job) }
+    }
+
+    /// Gives work to every node that has room for more.
+    private func assignPieces(of job: Job) {
+        let now = clock.now
+        while job.scheduler.load(of: info.id) < info.slots, let piece = job.nextPiece(for: info.id, now: now)
+        {
+            processLocally(piece, of: job)
+        }
+        for (peer, connection) in connections {
+            guard let peerInfo = connection.info, peerInfo.tools.contains(job.tool) else { continue }
+            // One more than it can process, so it doesn't sit idle waiting for the next piece to arrive.
+            while job.scheduler.load(of: peer) < peerInfo.slots + 1,
+                let piece = job.nextPiece(for: peer, now: now)
+            {
+                do {
+                    if job.startedOn.insert(peer).inserted {
+                        try send(.jobStart(job: job.id, tool: job.tool, input: job.encodedInput()), to: peer)
+                    }
+                    try send(.work(job: job.id, piece: piece, payload: job.encodeWork(piece)), to: peer)
+                } catch {
+                    finish(job, .failure(error))
+                    return
+                }
+            }
+        }
+    }
+
+    private func processLocally(_ piece: Int, of job: Job) {
+        job.localTasks[piece] = Task(executorPreference: ComputeExecutor.shared) {
+            [limiter, clock, process = job.process, id = job.id] in
+            await limiter.acquire()
+            let started = clock.now
+            var result: Result<any Sendable, any Error>
+            do {
+                try Task.checkCancellation()
+                result = .success(try await process(piece))
+            } catch {
+                result = .failure(error)
+            }
+            let seconds = started.duration(to: clock.now).seconds
+            await limiter.release()
+            await self.finishedLocally(piece, ofJob: id, result, seconds: seconds)
+        }
+    }
+
+    private func finishedLocally(
+        _ piece: Int,
+        ofJob id: JobID,
+        _ result: Result<any Sendable, any Error>,
+        seconds: Double
+    ) {
+        // The task may have been cancelled because the job ended or a peer finished the piece first.
+        guard let job = jobs[id], job.localTasks.removeValue(forKey: piece) != nil else { return }
+        switch result {
+        case .success(let partial): accept(partial, for: piece, of: job, from: info, seconds: seconds)
+        case .failure(let error): finish(job, .failure(error))
+        }
+    }
+
+    private func finishedRemotely(
+        _ piece: Int,
+        ofJob id: JobID,
+        by peer: PeerID,
+        _ result: Result<any Sendable, any Error>,
+        seconds: Double
+    ) {
+        guard let job = jobs[id], let peerInfo = connections[peer]?.info else { return }
+        switch result {
+        case .success(let partial):
+            accept(partial, for: piece, of: job, from: peerInfo, seconds: seconds)
+        case .failure(let error):
+            emit(.log("\(peerInfo.name) could not process piece \(piece): \(error)"))
+            job.scheduler.fail(piece, by: peer)
+            assignPieces(of: job)
+        }
+    }
+
+    private func accept(
+        _ partial: any Sendable,
+        for piece: Int,
+        of job: Job,
+        from peer: PeerInfo,
+        seconds: Double
+    ) {
+        guard job.scheduler.complete(piece, by: peer.id) else { return }
+        job.localTasks.removeValue(forKey: piece)?.cancel()
+        job.record(partial, for: piece, from: peer, seconds: seconds, now: clock.now)
+        if job.scheduler.isComplete {
+            finish(job, .success(()))
+        } else {
+            assignPieces(of: job)
+        }
+    }
+
+    private func finish(_ job: Job, _ result: Result<Void, any Error>) {
+        guard jobs.removeValue(forKey: job.id) != nil else { return }
+        job.ticker?.cancel()
+        for task in job.localTasks.values { task.cancel() }
+        job.localTasks = [:]
+        for peer in job.startedOn { try? send(.jobEnd(job: job.id), to: peer) }
+        job.continuation?.resume(with: result)
+        job.continuation = nil
+    }
+
+    // MARK: Peers
+
+    private func handle(_ event: TransportEvent) {
+        guard phase == .running else { return }
+        switch event {
+        case .connected(let peer): addPeer(peer)
+        case .disconnected(let peer): dropPeer(peer)
+        case .log(let text): emit(.log(text))
+        case .received(let data, let peer):
+            do {
+                try handle(try WireCoder.decode(Message.self, from: data), from: peer)
+            } catch {
+                emit(.log("Disconnecting \(peer.short), which sent an invalid message: \(error)"))
+                dropPeer(peer)
+                Task { [transport] in await transport.disconnect(peer) }
+            }
+        }
+    }
+
+    private func addPeer(_ peer: PeerID) {
+        dropPeer(peer)
+        // Messages go through a queue, so they stay in order and slow connections don't block the node.
+        let (messages, outbox) = AsyncStream<Data>.makeStream()
+        let sender = Task { [transport, weak self] in
+            for await message in messages {
+                do {
+                    try await transport.send(message, to: peer)
+                } catch {
+                    if Task.isCancelled { return }
+                    await self?.sendFailed(to: peer, error)
+                }
+            }
+        }
+        connections[peer] = Peer(info: nil, outbox: outbox, sender: sender)
+        try? send(.hello(info), to: peer)
+    }
+
+    /// The peer won't get that message, so it can no longer be relied on.
+    private func sendFailed(to peer: PeerID, _ error: any Error) async {
+        guard connections[peer] != nil else { return }
+        emit(.log("Lost \(peer.short): \(error)"))
+        dropPeer(peer)
+        await transport.disconnect(peer)
+    }
+
+    private func dropPeer(_ peer: PeerID) {
+        guard let connection = connections.removeValue(forKey: peer) else { return }
+        connection.outbox.finish()
+        connection.sender.cancel()
+        for (key, hosted) in hostedJobs where key.peer == peer {
+            hosted.cancel()
+            hostedJobs[key] = nil
+        }
+        for job in jobs.values {
+            job.startedOn.remove(peer)
+            job.scheduler.remove(peer)
+            assignPieces(of: job)
+        }
+        if let peerInfo = connection.info { emit(.peerDisconnected(peerInfo)) }
+    }
+
+    private func send(_ message: Message, to peer: PeerID) throws {
+        connections[peer]?.outbox.yield(try WireCoder.encode(message))
+    }
+
+    private struct ProtocolViolation: Error { let reason: String }
+
+    private func handle(_ message: Message, from peer: PeerID) throws {
+        guard connections[peer] != nil else { return }
+        if case .hello(let peerInfo) = message {
+            guard peerInfo.id == peer, connections[peer]?.info == nil, (1...1024).contains(peerInfo.slots)
+            else {
+                throw ProtocolViolation(reason: "bad introduction")
+            }
+            connections[peer]?.info = peerInfo
+            emit(.peerConnected(peerInfo))
+            for job in jobs.values { assignPieces(of: job) }
+            return
+        }
+        guard connections[peer]?.info != nil else { throw ProtocolViolation(reason: "no introduction") }
+
+        switch message {
+        case .hello:
+            break
+        case .jobStart(let id, let tool, let input):
+            host(HostedJob.Key(peer: peer, job: id), tool: tool, input: input)
+        case .work(let id, let piece, let payload):
+            processForPeer(HostedJob.Key(peer: peer, job: id), piece: piece, payload: payload)
+        case .jobEnd(let id):
+            hostedJobs.removeValue(forKey: HostedJob.Key(peer: peer, job: id))?.cancel()
+        case .result(let id, let piece, let payload, let seconds):
+            guard let decode = jobs[id]?.decodePartial else { return }
+            Task(executorPreference: ComputeExecutor.shared) {
+                let result = Result { try decode(payload) }
+                await self.finishedRemotely(piece, ofJob: id, by: peer, result, seconds: seconds)
+            }
+        case .failure(let id, let piece, let reason):
+            let error = ProtocolViolation(reason: reason)
+            finishedRemotely(piece, ofJob: id, by: peer, .failure(error), seconds: 0)
+        }
+    }
+
+    // MARK: Helping peers
+
+    private func host(_ key: HostedJob.Key, tool: ToolID, input: Data) {
+        guard let tool = tools[tool], hostedJobs[key] == nil else { return }
+        hostedJobs[key] = HostedJob(
+            processor: Task(executorPreference: ComputeExecutor.shared) { try tool.makeProcessor(input) }
+        )
+    }
+
+    private func processForPeer(_ key: HostedJob.Key, piece: Int, payload: Data) {
+        guard let hosted = hostedJobs[key] else {
+            try? send(.failure(job: key.job, piece: piece, reason: "unknown job"), to: key.peer)
+            return
+        }
+        guard hosted.tasks[piece] == nil else { return }
+        hosted.tasks[piece] = Task(executorPreference: ComputeExecutor.shared) {
+            [limiter, clock, processor = hosted.processor] in
+            await limiter.acquire()
+            let started = clock.now
+            let reply: Message
+            do {
+                try Task.checkCancellation()
+                let output = try await processor.value(payload)
+                let seconds = started.duration(to: clock.now).seconds
+                reply = .result(job: key.job, piece: piece, payload: output, seconds: seconds)
+            } catch {
+                reply = .failure(job: key.job, piece: piece, reason: String(describing: error))
+            }
+            await limiter.release()
+            await self.finishedForPeer(key, piece: piece, reply: reply)
+        }
+    }
+
+    private func finishedForPeer(_ key: HostedJob.Key, piece: Int, reply: Message) {
+        // Nobody is waiting for the reply if the job ended or the peer left.
+        guard hostedJobs[key]?.tasks.removeValue(forKey: piece) != nil else { return }
+        try? send(reply, to: key.peer)
+    }
+}
+
+extension Duration {
+    var seconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
+    }
+}
