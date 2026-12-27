@@ -1,0 +1,44 @@
+{
+	"configurations": [
+		{
+			"type": "swift",
+			"request": "launch",
+			"args": [],
+			"cwd": "${workspaceFolder:fog-machine}",
+			"name": "Debug fog",
+			"target": "fog",
+			"configuration": "debug",
+			"preLaunchTask": "swift: Build Debug fog"
+		},
+		{
+			"type": "swift",
+			"request": "launch",
+			"args": [],
+			"cwd": "${workspaceFolder:fog-machine}",
+			"name": "Release fog",
+			"target": "fog",
+			"configuration": "release",
+			"preLaunchTask": "swift: Build Release fog"
+		},
+		{
+			"type": "swift",
+			"request": "launch",
+			"args": [],
+			"cwd": "${workspaceFolder:fog-machine}",
+			"name": "Debug HelloFog",
+			"target": "HelloFog",
+			"configuration": "debug",
+			"preLaunchTask": "swift: Build Debug HelloFog"
+		},
+		{
+			"type": "swift",
+			"request": "launch",
+			"args": [],
+			"cwd": "${workspaceFolder:fog-machine}",
+			"name": "Release HelloFog",
+			"target": "HelloFog",
+			"configuration": "release",
+			"preLaunchTask": "swift: Build Release HelloFog"
+		}
+	]
+}

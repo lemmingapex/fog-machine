@@ -219,8 +219,7 @@ enum Gzip {
         guard start < bytes.count - 8 else { throw error }
         do {
             return try (Data(bytes[start..<bytes.count - 8]) as NSData).decompressed(using: .zlib) as Data
-        } catch let underlying {
-            _ = underlying
+        } catch _ {
             throw error
         }
     }
