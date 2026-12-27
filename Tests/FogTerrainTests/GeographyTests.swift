@@ -87,6 +87,31 @@ struct MapImageTests {
         #expect(abs(60 - middle * 60 - 35.264) < 0.01)
     }
 
+    @Test func findsPositions() throws {
+        // Crosses the 180th meridian.
+        let bounds = try #require(GeoBounds(south: 0, west: 175, north: 60, east: 185))
+        let position = MapImage.position(of: Coordinate(latitude: 35.2644, longitude: -177.5), in: bounds)
+        #expect(abs(position.x - 0.75) < 1e-9)
+        #expect(abs(position.y - 0.5) < 1e-4)
+    }
+
+    @Test func marksTheRightPlace() throws {
+        let bounds = try #require(GeoBounds(south: 0, west: 0, north: 1, east: 1))
+        let gray = try #require(
+            MapImage.render(width: 200, height: 200, bounds: bounds) { _, _ in
+                Color(red: 0.5, green: 0.5, blue: 0.5)
+            }
+        )
+        let northeast = Coordinate(latitude: 0.9, longitude: 0.8)
+        let image = try #require(MapImage.mark([northeast], on: gray, bounds: bounds))
+        let bytes = [UInt8](try #require(image.dataProvider?.data) as Data)
+        let changed = (0..<200 * 200).filter {
+            abs(Int(bytes[$0 / 200 * image.bytesPerRow + $0 % 200 * 4]) - 128) > 8
+        }
+        #expect(!changed.isEmpty)
+        #expect(changed.allSatisfy { abs($0 % 200 - 160) <= 5 && abs($0 / 200 - 20) <= 5 })
+    }
+
     @Test func putsNorthAtTheTop() throws {
         let bounds = try #require(GeoBounds(south: 0, west: 0, north: 1, east: 1))
         let image = try #require(

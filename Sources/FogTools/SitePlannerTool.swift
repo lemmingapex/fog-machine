@@ -200,6 +200,14 @@ public struct SitePlan: Sendable, Equatable {
     }
 }
 
+extension SitePlan {
+    /// A picture of the coverage and the numbered sites on shaded relief, for viewing without a map.
+    public func picture(of grid: ElevationGrid) -> CGImage? {
+        guard let bounds, let image = overlay(background: grid) else { return nil }
+        return MapImage.mark(sites.map(\.coordinate), on: image, bounds: bounds)
+    }
+}
+
 public enum ToolError: Error, Equatable, Sendable, LocalizedError {
     case invalidInput(String)
 

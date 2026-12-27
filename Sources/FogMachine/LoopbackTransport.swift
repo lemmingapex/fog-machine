@@ -5,8 +5,8 @@ import Synchronization
 ///
 /// ```swift
 /// let network = LoopbackNetwork()
-/// let a = FogNode(name: "A", transport: network.makeTransport())
-/// let b = FogNode(name: "B", transport: network.makeTransport())
+/// let a = FogNode(name: "A", transport: network.makeTransport(), tools: [MyTool()])
+/// let b = FogNode(name: "B", transport: network.makeTransport(), tools: [MyTool()])
 /// ```
 public final class LoopbackNetwork: Sendable {
     private let members = Mutex<[PeerID: LoopbackTransport]>([:])

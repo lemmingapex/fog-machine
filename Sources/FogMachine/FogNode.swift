@@ -54,11 +54,11 @@ public actor FogNode {
     ///   - slots: How many pieces to process at once. Defaults to the number of processor cores.
     public init(name: String, transport: any Transport, tools: [any FogTool], slots: Int? = nil) {
         var registered: [ToolID: RegisteredTool] = [:]
+        let slots = max(1, slots ?? ProcessInfo.processInfo.activeProcessorCount)
         for tool in tools {
-            let (id, entry) = Self.register(tool)
+            let (id, entry) = Self.register(tool, slots: slots)
             registered[id] = entry
         }
-        let slots = max(1, slots ?? ProcessInfo.processInfo.activeProcessorCount)
         self.transport = transport
         self.tools = registered
         limiter = SlotLimiter(slots: slots)
@@ -71,8 +71,8 @@ public actor FogNode {
         )
     }
 
-    private static func register<Tool: FogTool>(_ tool: Tool) -> (ToolID, RegisteredTool) {
-        (Tool.id, RegisteredTool(tool))
+    private static func register<Tool: FogTool>(_ tool: Tool, slots: Int) -> (ToolID, RegisteredTool) {
+        (Tool.id, RegisteredTool(tool, slots: slots))
     }
 
     deinit {
@@ -157,7 +157,9 @@ public actor FogNode {
 
         // Several pieces per slot, so that fast devices can take more of them than slow ones.
         let helpers = connections.values.compactMap(\.info).filter { $0.tools.contains(Tool.id) }
-        let suggestedPieces = 4 * helpers.reduce(info.slots) { $0 + $1.slots }
+        let suggestedPieces =
+            4
+            * helpers.reduce(Tool.concurrency(slots: info.slots)) { $0 + Tool.concurrency(slots: $1.slots) }
         let works = try await withTaskExecutorPreference(ComputeExecutor.shared) {
             try tool.split(input, into: suggestedPieces)
         }
@@ -210,14 +212,15 @@ public actor FogNode {
     /// Gives work to every node that has room for more.
     private func assignPieces(of job: Job) {
         let now = clock.now
-        while job.scheduler.load(of: info.id) < info.slots, let piece = job.nextPiece(for: info.id, now: now)
+        while job.scheduler.load(of: info.id) < job.concurrency(info.slots),
+            let piece = job.nextPiece(for: info.id, now: now)
         {
             processLocally(piece, of: job)
         }
         for (peer, connection) in connections {
             guard let peerInfo = connection.info, peerInfo.tools.contains(job.tool) else { continue }
             // One more than it can process, so it doesn't sit idle waiting for the next piece to arrive.
-            while job.scheduler.load(of: peer) < peerInfo.slots + 1,
+            while job.scheduler.load(of: peer) < job.concurrency(peerInfo.slots) + 1,
                 let piece = job.nextPiece(for: peer, now: now)
             {
                 if job.startedOn.insert(peer).inserted {
@@ -240,7 +243,8 @@ public actor FogNode {
 
     private func processLocally(_ piece: Int, of job: Job) {
         job.localTasks[piece] = Task(executorPreference: ComputeExecutor.shared) {
-            [limiter, clock, process = job.process, id = job.id] in
+            [limiter, toolLimiter = tools[job.tool]?.limiter, clock, process = job.process, id = job.id] in
+            await toolLimiter?.acquire()
             await limiter.acquire()
             let started = clock.now
             var result: Result<any Sendable, any Error>
@@ -252,6 +256,7 @@ public actor FogNode {
             }
             let seconds = started.duration(to: clock.now).seconds
             await limiter.release()
+            await toolLimiter?.release()
             await self.finishedLocally(piece, ofJob: id, result, seconds: seconds)
         }
     }
@@ -436,7 +441,8 @@ public actor FogNode {
     private func host(_ key: HostedJob.Key, tool: ToolID, input: Data) {
         guard let tool = tools[tool], hostedJobs[key] == nil else { return }
         hostedJobs[key] = HostedJob(
-            processor: Task(executorPreference: ComputeExecutor.shared) { try tool.makeProcessor(input) }
+            processor: Task(executorPreference: ComputeExecutor.shared) { try tool.makeProcessor(input) },
+            limiter: tool.limiter
         )
     }
 
@@ -447,7 +453,8 @@ public actor FogNode {
         }
         guard hosted.tasks[piece] == nil else { return }
         hosted.tasks[piece] = Task(executorPreference: ComputeExecutor.shared) {
-            [limiter, clock, processor = hosted.processor] in
+            [limiter, toolLimiter = hosted.limiter, clock, processor = hosted.processor] in
+            await toolLimiter.acquire()
             await limiter.acquire()
             let started = clock.now
             let reply: Message
@@ -460,6 +467,7 @@ public actor FogNode {
                 reply = .failure(job: key.job, piece: piece, reason: String(describing: error))
             }
             await limiter.release()
+            await toolLimiter.release()
             await self.finishedForPeer(key, piece: piece, reply: reply)
         }
     }

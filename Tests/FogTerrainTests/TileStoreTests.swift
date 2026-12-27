@@ -123,6 +123,16 @@ final class TileStoreTests {
         #expect(grid.elevations.allSatisfy { $0 == 500 })
     }
 
+    @Test func treatsTheSeaFloorAsWater() async throws {
+        try write("N39W105") { row, _ in row < 600 ? -2000 : 50 }
+        let store = TileStore(directory: directory)
+        let bounds = try #require(GeoBounds(south: 39.4, west: -104.6, north: 39.6, east: -104.4))
+        let flattened = try await store.elevations(in: bounds)
+        #expect(Set(flattened.elevations) == [0, 50])
+        let unchanged = try await store.elevations(in: bounds, flattensSea: false)
+        #expect(Set(unchanged.elevations) == [-2000, 50])
+    }
+
     @Test func reportsMissingTiles() async throws {
         try write("N39W106")
         let store = TileStore(directory: directory)

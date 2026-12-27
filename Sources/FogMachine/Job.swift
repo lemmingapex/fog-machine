@@ -4,6 +4,8 @@ import Foundation
 final class Job {
     let id = JobID()
     let tool: ToolID
+    /// How many pieces a device with a given number of slots processes at once.
+    let concurrency: @Sendable (_ slots: Int) -> Int
     let process: @Sendable (Int) async throws -> any Sendable
     let encodeWork: @Sendable (Int) throws -> Data
     let decodePartial: @Sendable (Data) throws -> any Sendable
@@ -33,6 +35,7 @@ final class Job {
         progress: (@Sendable (JobProgress) -> Void)?
     ) {
         self.tool = Tool.id
+        concurrency = Tool.concurrency
         self.progress = progress
         process = { try await tool.process(works[$0], input: input) }
         encodeWork = { try WireCoder.encode(works[$0]) }
@@ -95,9 +98,13 @@ final class HostedJob {
     }
 
     let processor: Task<RegisteredTool.Processor, any Error>
+    let limiter: SlotLimiter
     var tasks: [Int: Task<Void, Never>] = [:]
 
-    init(processor: Task<RegisteredTool.Processor, any Error>) { self.processor = processor }
+    init(processor: Task<RegisteredTool.Processor, any Error>, limiter: SlotLimiter) {
+        self.processor = processor
+        self.limiter = limiter
+    }
 
     func cancel() {
         processor.cancel()

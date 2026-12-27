@@ -38,6 +38,11 @@ public protocol FogTool: Sendable {
 
     static var id: ToolID { get }
 
+    /// The most pieces one device should process at once, or `nil` to use all of its slots.
+    ///
+    /// Set this if pieces compete for something other than processor cores, such as the Neural Engine or memory.
+    static var maximumConcurrency: Int? { get }
+
     /// Cuts the job into pieces.
     ///
     /// - Parameter pieces: A suggestion based on the size of the group. Returning more or fewer is fine.
@@ -50,14 +55,24 @@ public protocol FogTool: Sendable {
     func merge(_ partials: [Partial], input: Input) throws -> Output
 }
 
+extension FogTool {
+    public static var maximumConcurrency: Int? { nil }
+
+    /// How many pieces a device with this many slots processes at once.
+    static func concurrency(slots: Int) -> Int { min(slots, max(1, maximumConcurrency ?? slots)) }
+}
+
 /// A tool with its types erased, so that a node can run work that arrives from the network.
 struct RegisteredTool: Sendable {
     typealias Processor = @Sendable (Data) async throws -> Data
 
     /// Decodes the job's input once and returns a function that processes its pieces.
     let makeProcessor: @Sendable (Data) throws -> Processor
+    /// Applies to this tool only, in addition to the node's own limit.
+    let limiter: SlotLimiter
 
-    init<Tool: FogTool>(_ tool: Tool) {
+    init<Tool: FogTool>(_ tool: Tool, slots: Int) {
+        limiter = SlotLimiter(slots: Tool.concurrency(slots: slots))
         makeProcessor = { inputData in
             let input = try WireCoder.decode(Tool.Input.self, from: inputData)
             return { workData in

@@ -91,9 +91,17 @@ public actor TileStore {
 
     /// Reads the elevations of an area, joining tiles as needed.
     ///
-    /// - Parameter maximumCells: Large areas are read at a lower resolution to stay below this.
+    /// - Parameters:
+    ///   - maximumCells: Large areas are read at a lower resolution to stay below this.
+    ///   - flattensSea: Replaces elevations below sea level with zero. Downloaded tiles contain the depth of the
+    ///     sea floor, but people look and send across the surface. Turn off for land below sea level, such as
+    ///     Death Valley or the Dead Sea.
     /// - Throws: ``TerrainError/missingTiles(_:)`` if part of the area is not on this device.
-    public func elevations(in bounds: GeoBounds, maximumCells: Int = 4_000_000) throws -> ElevationGrid {
+    public func elevations(
+        in bounds: GeoBounds,
+        maximumCells: Int = 4_000_000,
+        flattensSea: Bool = true
+    ) throws -> ElevationGrid {
         var loaded: [TileID: ElevationTile] = [:]
         var missing: [TileID] = []
         for tile in tiles(for: bounds) {
@@ -131,6 +139,7 @@ public actor TileStore {
             }
         }
         Self.fillVoids(&elevations, rows: rows, columns: columns)
+        if flattensSea { for index in elevations.indices { elevations[index] = max(0, elevations[index]) } }
         return ElevationGrid(
             rows: rows,
             columns: columns,

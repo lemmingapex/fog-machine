@@ -13,6 +13,10 @@ import Vision
 public struct DocumentScanTool: FogTool {
     public static let id = ToolID("document-scan")
 
+    /// Vision already uses several cores for each page. On an M4 Max, more than about four pages at once took no
+    /// less time, and sixteen took longer.
+    public static let maximumConcurrency: Int? = 4
+
     /// An image to read, either as a file on this device or as the contents of one.
     public struct Document: Sendable {
         public let name: String

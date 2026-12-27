@@ -37,6 +37,36 @@ struct OtherVersionTool: FogTool {
     func merge(_ partials: [Int], input: Int) -> Int { -1 }
 }
 
+/// Records how many pieces were processed at the same time.
+struct CrowdedTool: FogTool {
+    static let id = ToolID("test.crowded")
+    static let maximumConcurrency: Int? = 2
+    let gauge: Gauge
+
+    func split(_ input: Int, into pieces: Int) -> [Int] { Array(0..<input) }
+
+    func process(_ work: Int, input: Int) async throws -> Int {
+        gauge.enter()
+        defer { gauge.leave() }
+        try await Task.sleep(for: .milliseconds(10))
+        return 1
+    }
+
+    func merge(_ partials: [Int], input: Int) -> Int { partials.count }
+}
+
+final class Gauge: Sendable {
+    private let state = Mutex((current: 0, highest: 0))
+    var highest: Int { state.withLock { $0.highest } }
+    func enter() {
+        state.withLock {
+            $0.current += 1
+            $0.highest = max($0.highest, $0.current)
+        }
+    }
+    func leave() { state.withLock { $0.current -= 1 } }
+}
+
 final class Counter: Sendable {
     private let count = Mutex(0)
     var value: Int { count.withLock { $0 } }

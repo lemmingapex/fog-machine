@@ -40,9 +40,16 @@ public struct JobStatistics: Sendable {
     public internal(set) var contributions: [PeerID: Contribution]
 }
 
-public enum FogError: Error, Equatable, Sendable {
+public enum FogError: Error, Equatable, Sendable, LocalizedError {
     /// The node was stopped while the job was running, or was never started.
     case notRunning
     /// The tool returned an invalid piece result.
     case invalidPartial
+
+    public var errorDescription: String? {
+        switch self {
+        case .notRunning: "This device is not connected to a group."
+        case .invalidPartial: "A device returned a result that doesn't fit the job."
+        }
+    }
 }

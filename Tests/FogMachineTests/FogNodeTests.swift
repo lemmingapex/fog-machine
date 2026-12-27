@@ -67,6 +67,21 @@ struct FogNodeTests {
         #expect(pieces[fast.info.id, default: 0] > 2 * pieces[slow.info.id, default: 0])
     }
 
+    @Test func respectsTheToolsConcurrencyLimit() async throws {
+        let gauges = [Gauge(), Gauge(), Gauge()]
+        let a = try await startNode("a", [CrowdedTool(gauge: gauges[0])], slots: 8)
+        let b = try await startNode("b", [CrowdedTool(gauge: gauges[1])], slots: 8)
+        _ = try await startNode("c", [CrowdedTool(gauge: gauges[2])], slots: 8)
+        try await waitForPeers(a, 2)
+        try await waitForPeers(b, 2)
+        // Two jobs at once, because the limit applies to the device and not to each job.
+        async let first = a.run(CrowdedTool(gauge: gauges[0]), input: 60).output
+        async let second = b.run(CrowdedTool(gauge: gauges[1]), input: 60).output
+        #expect(try await first == 60)
+        #expect(try await second == 60)
+        #expect(gauges.map(\.highest) == [2, 2, 2])
+    }
+
     @Test func survivesPeerLeavingMidJob() async throws {
         let started = Counter()
         let a = try await startNode("a")

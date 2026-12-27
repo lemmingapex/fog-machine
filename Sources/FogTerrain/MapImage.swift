@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -96,7 +97,6 @@ public enum MapImage {
 
     /// Converts a vertical position in a Mercator image to a position that is linear in latitude.
     static func latitudeFraction(atImageFraction fraction: Double, bounds: GeoBounds) -> Double {
-        func mercator(_ latitude: Double) -> Double { asinh(tan(latitude * .pi / 180)) }
         let top = mercator(bounds.north)
         let bottom = mercator(bounds.south)
         let latitude = atan(sinh(top + (bottom - top) * fraction)) * 180 / .pi
@@ -130,6 +130,62 @@ public enum MapImage {
         let shade = 0.25 + 0.75 * light
         return Color(red: shade, green: shade, blue: shade)
     }
+
+    /// Draws numbered markers on an image made by ``render(width:height:bounds:color:)``.
+    public static func mark(_ coordinates: [Coordinate], on image: CGImage, bounds: GeoBounds) -> CGImage? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return nil }
+        let size = CGSize(width: image.width, height: image.height)
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+
+        let radius = max(size.width, size.height) / 60
+        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, radius * 1.3, nil)
+        let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        for (index, coordinate) in coordinates.enumerated() {
+            let position = position(of: coordinate, in: bounds)
+            // Core Graphics measures from the bottom.
+            let center = CGPoint(x: position.x * size.width, y: (1 - position.y) * size.height)
+            context.addEllipse(
+                in: CGRect(x: center.x, y: center.y, width: 0, height: 0).insetBy(dx: -radius, dy: -radius)
+            )
+            context.setFillColor(CGColor(srgbRed: 0.1, green: 0.1, blue: 0.15, alpha: 1))
+            context.setStrokeColor(white)
+            context.setLineWidth(radius / 6)
+            context.drawPath(using: .fillStroke)
+
+            let label = NSAttributedString(
+                string: String(index + 1),
+                attributes: [
+                    NSAttributedString.Key(kCTFontAttributeName as String): font as Any,
+                    NSAttributedString.Key(kCTForegroundColorAttributeName as String): white,
+                ]
+            )
+            let line = CTLineCreateWithAttributedString(label)
+            let box = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            context.textPosition = CGPoint(x: center.x - box.midX, y: center.y - box.midY)
+            CTLineDraw(line, context)
+        }
+        return context.makeImage()
+    }
+
+    /// Where a coordinate is in an image that covers `bounds`, as fractions from the left and top.
+    static func position(of coordinate: Coordinate, in bounds: GeoBounds) -> (x: Double, y: Double) {
+        let east = Coordinate.normalized(coordinate.longitude - bounds.west)
+        let top = mercator(bounds.north)
+        let y = (top - mercator(coordinate.latitude)) / (top - mercator(bounds.south))
+        return ((east < 0 ? east + 360 : east) / (bounds.east - bounds.west), y)
+    }
+
+    private static func mercator(_ latitude: Double) -> Double { asinh(tan(latitude * .pi / 180)) }
 
     public static func png(_ image: CGImage) -> Data? {
         let data = NSMutableData()
