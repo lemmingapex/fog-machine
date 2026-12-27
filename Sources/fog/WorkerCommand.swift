@@ -49,7 +49,7 @@ struct WorkerCommand: AsyncParsableCommand {
                 source.resume()
                 return source
             }
-            continuation.onTermination = { _ in sources.forEach { $0.cancel() } }
+            continuation.onTermination = { _ in for source in sources { source.cancel() } }
         }
     }
 }

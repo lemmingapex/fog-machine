@@ -122,6 +122,16 @@ final class FogMachineUITests: XCTestCase {
     }
 
     @MainActor
+    func testAsksBeforeJoiningWithLink() throws {
+        // Created for this test. The app refuses codes with a wrong checksum.
+        app.open(try XCTUnwrap(URL(string: "fogmachine://join?code=Y17CV-B4451-HN278-B7N8V-TMJEA-ZY")))
+        let alert = app.alerts["Join this group?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["Join"].tap()
+        XCTAssertTrue(app.buttons["Leave Group"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testFindsOtherDevices() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["FOG_GROUP"] == nil, "Needs a group with a worker")
         open("Group")
