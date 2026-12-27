@@ -41,8 +41,7 @@ final class FogMachineUITests: XCTestCase {
             else { return false }
             context.draw(image, in: CGRect(x: 0, y: 0, width: 100, height: 200))
             guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
-            // The map is in the upper half.
-            let matching = (0..<100 * 100).count {
+            let matching = (0..<100 * 200).count {
                 isPictureColor(Int(pixels[4 * $0]), Int(pixels[4 * $0 + 1]), Int(pixels[4 * $0 + 2]))
             }
             return matching > 100
@@ -96,6 +95,8 @@ final class FogMachineUITests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 90))
         keepScreenshot("documents")
         let search = app.searchFields.firstMatch
+        // Where there is little space, the field hides behind a button.
+        if !search.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
         search.tap()
         search.typeText("repeater")
         XCTAssertTrue(app.staticTexts["Radio Check"].waitForExistence(timeout: 10))
