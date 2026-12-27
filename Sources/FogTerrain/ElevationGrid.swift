@@ -69,12 +69,20 @@ public struct ElevationGrid: Hashable, Sendable {
     }
 
     /// The area covered by the cells, which extends half a cell beyond the outermost samples.
-    public var bounds: GeoBounds? {
-        GeoBounds(
-            south: north - (Double(rows) - 0.5) * step,
-            west: west - step / 2,
-            north: north + step / 2,
-            east: west + (Double(columns) - 0.5) * step
+    public var bounds: GeoBounds? { bounds(rows: rows, columns: columns, blockSize: 1) }
+
+    /// The area covered by square blocks of cells, counted from the northwest corner.
+    ///
+    /// Blocks along the south and east edges may extend beyond the grid. Anything drawn block by block must cover
+    /// that whole area, or it won't line up with the map.
+    public func bounds(rows: Int, columns: Int, blockSize: Int) -> GeoBounds? {
+        let top = north + step / 2
+        let left = west - step / 2
+        return GeoBounds(
+            south: top - Double(rows * blockSize) * step,
+            west: left,
+            north: top,
+            east: left + Double(columns * blockSize) * step
         )
     }
 }

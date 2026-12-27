@@ -104,9 +104,20 @@ public enum MapImage {
     }
 
     /// Shaded relief, as a background for images that are viewed without a map.
-    public static func relief(of grid: ElevationGrid, atSouth south: Double, east: Double) -> Color {
-        let row = min(Int(south * Double(grid.rows)), grid.rows - 1)
-        let column = min(Int(east * Double(grid.columns)), grid.columns - 1)
+    ///
+    /// - Parameters:
+    ///   - south: The distance from the north edge of `bounds`, as a fraction of its height.
+    ///   - east: The distance from the west edge of `bounds`, as a fraction of its width.
+    public static func relief(
+        of grid: ElevationGrid,
+        in bounds: GeoBounds,
+        atSouth south: Double,
+        east: Double
+    ) -> Color {
+        let latitude = bounds.north - south * (bounds.north - bounds.south)
+        let degreesEast = Coordinate.normalized(bounds.west - grid.west) + east * (bounds.east - bounds.west)
+        let row = min(max(Int(((grid.north - latitude) / grid.step).rounded()), 0), grid.rows - 1)
+        let column = min(max(Int((degreesEast / grid.step).rounded()), 0), grid.columns - 1)
         let left = Double(grid[row, max(0, column - 1)])
         let right = Double(grid[row, min(grid.columns - 1, column + 1)])
         let above = Double(grid[max(0, row - 1), column])

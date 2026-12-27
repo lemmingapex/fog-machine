@@ -10,7 +10,7 @@ public struct WalkModel: Hashable, Codable, Sendable {
     public var hours: Double
     /// Walking speed relative to a healthy adult on a footpath. Off-path walking is about 0.6.
     public var pace: Double
-    /// How strongly walkers keep their direction. Zero means wandering at random.
+    /// About how far walkers go, in meters, before they no longer remember their original direction.
     public var persistence: Double
     /// The chance per hour that a walker stops and stays put.
     public var stoppingRate: Double
@@ -20,7 +20,7 @@ public struct WalkModel: Hashable, Codable, Sendable {
     public init(
         hours: Double,
         pace: Double = 0.6,
-        persistence: Double = 2,
+        persistence: Double = 250,
         stoppingRate: Double = 0.1,
         maximumSlope: Double = 1
     ) {
@@ -34,6 +34,28 @@ public struct WalkModel: Hashable, Codable, Sendable {
     /// Walking speed in meters per second on a slope, before applying ``pace``.
     static func speed(onSlope slope: Double) -> Double {
         6 / 3.6 * exp(-3.5 * abs(slope + 0.05))
+    }
+
+    /// The directions considered at each step, relative to the current one.
+    private static let headings = (0..<8).map { Double($0) * .pi / 4 }
+
+    /// How much to favor each direction, so that on level ground the change in direction has the given mean
+    /// cosine. Steps are as long as grid cells, so this keeps the result independent of the grid's resolution.
+    static func preferences(forMeanCosine target: Double) -> [Double] {
+        func weights(_ strength: Double) -> [Double] { headings.map { exp(strength * (cos($0) - 1)) } }
+        func meanCosine(_ strength: Double) -> Double {
+            let weights = weights(strength)
+            // All directions are also turned by up to an eighth of pi either way.
+            let halfWidth = Double.pi / 8
+            let turning = sin(halfWidth) / halfWidth
+            return turning * zip(weights, headings).reduce(0) { $0 + $1.0 * cos($1.1) } / weights.reduce(0, +)
+        }
+        var range = (low: 0.0, high: 100.0)
+        for _ in 0..<50 {
+            let middle = (range.low + range.high) / 2
+            if meanCosine(middle) < target { range.low = middle } else { range.high = middle }
+        }
+        return weights(range.low)
     }
 
     /// The farthest anyone can get, in meters. Reached by going slightly downhill all the way.
@@ -50,10 +72,10 @@ public struct WalkModel: Hashable, Codable, Sendable {
         seed: UInt64,
         into heatMap: inout HeatMap
     ) {
-        let headings = (0..<8).map { Double($0) * .pi / 4 }
-        let preferences = headings.map { exp(persistence * cos($0)) }
         // One sample per step. Shorter steps would see the same elevations again.
         let stride = min(grid.cellWidth, grid.cellHeight)
+        let headings = Self.headings
+        let preferences = Self.preferences(forMeanCosine: exp(-stride / max(persistence, 1e-9)))
         let width = Double(grid.columns - 1) * grid.cellWidth
         let height = Double(grid.rows - 1) * grid.cellHeight
         let time = hours * 3600

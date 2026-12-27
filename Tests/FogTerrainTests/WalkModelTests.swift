@@ -36,7 +36,7 @@ struct WalkModelTests {
         let grid = makeGrid(rows: 201, columns: 201)
         let start = GridCell(row: 100, column: 100)
         // Very persistent, so nearly straight. The small turns shorten the distance by a few percent.
-        let model = WalkModel(hours: 1, pace: 1, persistence: 50, stoppingRate: 0)
+        let model = WalkModel(hours: 1, pace: 1, persistence: 1e6, stoppingRate: 0)
         let reached = distances(simulate(model, grid, from: start), grid, from: start)
         let mean = reached.reduce(0, +) / Double(reached.count)
         #expect((3000...5037).contains(mean))
@@ -57,6 +57,19 @@ struct WalkModelTests {
         let mean = Double(quadrants.reduce(0, +)) / 4
         #expect(mean > 4000)
         for count in quadrants { #expect(abs(Double(count) / mean - 1) < 0.05, "\(quadrants)") }
+    }
+
+    @Test func doesNotDependOnTheResolution() {
+        let coarse = makeGrid(rows: 201, columns: 201)
+        let fine = makeGrid(rows: 601, columns: 601, step: 1 / 3600)
+        let model = WalkModel(hours: 2, stoppingRate: 0)
+        func meanDistance(_ grid: ElevationGrid) -> Double {
+            let start = GridCell(row: grid.rows / 2, column: grid.columns / 2)
+            let reached = distances(simulate(model, grid, from: start, walkers: 0..<4000), grid, from: start)
+            return reached.reduce(0, +) / Double(reached.count)
+        }
+        let ratio = meanDistance(fine) / meanDistance(coarse)
+        #expect(abs(ratio - 1) < 0.08, "\(ratio)")
     }
 
     @Test func cliffsStopWalkers() {
@@ -86,7 +99,7 @@ struct WalkModelTests {
     @Test func countsWalkersThatLeave() {
         let grid = makeGrid(rows: 11, columns: 11)
         let map = simulate(
-            WalkModel(hours: 10, persistence: 5, stoppingRate: 0),
+            WalkModel(hours: 10, persistence: 1000, stoppingRate: 0),
             grid,
             from: GridCell(row: 5, column: 5)
         )

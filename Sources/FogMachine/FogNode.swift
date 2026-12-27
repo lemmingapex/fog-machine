@@ -22,8 +22,16 @@ public actor FogNode {
     private struct Peer {
         /// Known once the peer has introduced itself.
         var info: PeerInfo?
-        let outbox: AsyncStream<Data>.Continuation
+        let outbox: AsyncStream<Outgoing>.Continuation
         let sender: Task<Void, Never>
+    }
+
+    /// A message waiting to be sent. It is encoded only when its turn comes, away from the actor, because pieces
+    /// can be large.
+    private struct Outgoing: Sendable {
+        /// The local job this message belongs to. If it can't be encoded, the job fails.
+        var job: JobID?
+        let message: @Sendable () async throws -> Message
     }
 
     private let transport: any Transport
@@ -172,7 +180,7 @@ public actor FogNode {
                     assignPieces(of: job)
                 }
             } onCancel: {
-                Task { await self.cancelJob(id) }
+                Task { await self.failJob(id, CancellationError()) }
             }
         }
 
@@ -191,8 +199,8 @@ public actor FogNode {
         return JobResult(output: output, statistics: statistics)
     }
 
-    private func cancelJob(_ id: JobID) {
-        if let job = jobs[id] { finish(job, .failure(CancellationError())) }
+    private func failJob(_ id: JobID, _ error: any Error) {
+        if let job = jobs[id] { finish(job, .failure(error)) }
     }
 
     private func assignPieces(ofJob id: JobID) {
@@ -212,15 +220,20 @@ public actor FogNode {
             while job.scheduler.load(of: peer) < peerInfo.slots + 1,
                 let piece = job.nextPiece(for: peer, now: now)
             {
-                do {
-                    if job.startedOn.insert(peer).inserted {
-                        try send(.jobStart(job: job.id, tool: job.tool, input: job.encodedInput()), to: peer)
-                    }
-                    try send(.work(job: job.id, piece: piece, payload: job.encodeWork(piece)), to: peer)
-                } catch {
-                    finish(job, .failure(error))
-                    return
+                if job.startedOn.insert(peer).inserted {
+                    enqueue(
+                        Outgoing(job: job.id) { [id = job.id, tool = job.tool, input = job.encodedInput()] in
+                            .jobStart(job: id, tool: tool, input: try await input.value)
+                        },
+                        to: peer
+                    )
                 }
+                enqueue(
+                    Outgoing(job: job.id) { [id = job.id, encode = job.encodeWork] in
+                        .work(job: id, piece: piece, payload: try encode(piece))
+                    },
+                    to: peer
+                )
             }
         }
     }
@@ -297,7 +310,7 @@ public actor FogNode {
         job.ticker?.cancel()
         for task in job.localTasks.values { task.cancel() }
         job.localTasks = [:]
-        for peer in job.startedOn { try? send(.jobEnd(job: job.id), to: peer) }
+        for peer in job.startedOn { send(.jobEnd(job: job.id), to: peer) }
         job.continuation?.resume(with: result)
         job.continuation = nil
     }
@@ -324,11 +337,18 @@ public actor FogNode {
     private func addPeer(_ peer: PeerID) {
         dropPeer(peer)
         // Messages go through a queue, so they stay in order and slow connections don't block the node.
-        let (messages, outbox) = AsyncStream<Data>.makeStream()
-        let sender = Task { [transport, weak self] in
-            for await message in messages {
+        let (messages, outbox) = AsyncStream<Outgoing>.makeStream()
+        let sender = Task(executorPreference: ComputeExecutor.shared) { [transport, weak self] in
+            for await outgoing in messages {
+                let data: Data
                 do {
-                    try await transport.send(message, to: peer)
+                    data = try WireCoder.encode(try await outgoing.message())
+                } catch {
+                    if let job = outgoing.job { await self?.failJob(job, error) }
+                    continue
+                }
+                do {
+                    try await transport.send(data, to: peer)
                 } catch let error as TransportError where error.isTooLarge {
                     // The connection is fine. The affected pieces will be processed elsewhere.
                     await self?.emit(.log("Skipped a message to \(peer.short): \(error)"))
@@ -339,7 +359,7 @@ public actor FogNode {
             }
         }
         connections[peer] = Peer(info: nil, outbox: outbox, sender: sender)
-        try? send(.hello(info), to: peer)
+        send(.hello(info), to: peer)
     }
 
     /// The peer won't get that message, so it can no longer be relied on.
@@ -366,8 +386,12 @@ public actor FogNode {
         if let peerInfo = connection.info { emit(.peerDisconnected(peerInfo)) }
     }
 
-    private func send(_ message: Message, to peer: PeerID) throws {
-        connections[peer]?.outbox.yield(try WireCoder.encode(message))
+    private func send(_ message: Message, to peer: PeerID) {
+        enqueue(Outgoing { message }, to: peer)
+    }
+
+    private func enqueue(_ outgoing: Outgoing, to peer: PeerID) {
+        connections[peer]?.outbox.yield(outgoing)
     }
 
     private struct ProtocolViolation: Error { let reason: String }
@@ -418,7 +442,7 @@ public actor FogNode {
 
     private func processForPeer(_ key: HostedJob.Key, piece: Int, payload: Data) {
         guard let hosted = hostedJobs[key] else {
-            try? send(.failure(job: key.job, piece: piece, reason: "unknown job"), to: key.peer)
+            send(.failure(job: key.job, piece: piece, reason: "unknown job"), to: key.peer)
             return
         }
         guard hosted.tasks[piece] == nil else { return }
@@ -443,7 +467,7 @@ public actor FogNode {
     private func finishedForPeer(_ key: HostedJob.Key, piece: Int, reply: Message) {
         // Nobody is waiting for the reply if the job ended or the peer left.
         guard hostedJobs[key]?.tasks.removeValue(forKey: piece) != nil else { return }
-        try? send(reply, to: key.peer)
+        send(reply, to: key.peer)
     }
 }
 

@@ -5,7 +5,7 @@ final class Job {
     let id = JobID()
     let tool: ToolID
     let process: @Sendable (Int) async throws -> any Sendable
-    let encodeWork: (Int) throws -> Data
+    let encodeWork: @Sendable (Int) throws -> Data
     let decodePartial: @Sendable (Data) throws -> any Sendable
 
     var scheduler: JobScheduler<PeerID>
@@ -17,8 +17,8 @@ final class Job {
     private(set) var partials: [(any Sendable)?]
     private(set) var contributions: [PeerID: JobStatistics.Contribution] = [:]
 
-    private let makeInputData: () throws -> Data
-    private var inputData: Data?
+    private let makeInputData: @Sendable () throws -> Data
+    private var inputData: Task<Data, any Error>?
     private let progress: (@Sendable (JobProgress) -> Void)?
 
     /// When each piece was last handed out to its first worker.
@@ -42,11 +42,12 @@ final class Job {
         partials = Array(repeating: nil, count: works.count)
     }
 
-    func encodedInput() throws -> Data {
+    /// The input is encoded once, however many peers it is sent to.
+    func encodedInput() -> Task<Data, any Error> {
         if let inputData { return inputData }
-        let data = try makeInputData()
-        inputData = data
-        return data
+        let task = Task(executorPreference: ComputeExecutor.shared) { [makeInputData] in try makeInputData() }
+        inputData = task
+        return task
     }
 
     func nextPiece(for worker: PeerID, now: ContinuousClock.Instant) -> Int? {
