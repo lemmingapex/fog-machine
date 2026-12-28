@@ -13,11 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 # GitHub drops jobs that have waited 15 minutes for a machine. That happened often on Macs with Apple silicon (`macos-26`
-# and `xcode-27`), so this uses an Intel Mac, and only one.
+# and `xcode-27`), so this uses an Intel Mac, and only one. It is too slow for the UI tests: see ui-tests.yml.
 jobs:
   test:
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - run: swift --version
@@ -25,20 +25,29 @@ jobs:
         run: swift format lint --strict --recursive Sources Tests Examples App Package.swift
 
       # The other checks are independent. Run them all, even if one has failed.
+      #
+      # The tests of the core depend on timing, so they don't run at the same time as those that compute a lot.
       - name: Test the package
         if: ${{ !cancelled() }}
         run: |
           swift build --build-tests -Xswiftc -warnings-as-errors
-          swift test --skip-build -Xswiftc -warnings-as-errors
+          swift test --skip-build -Xswiftc -warnings-as-errors --filter FogMachineTests
+          swift test --skip-build -Xswiftc -warnings-as-errors --skip FogMachineTests
       - name: Test the package with Thread Sanitizer
         if: ${{ !cancelled() }}
-        run: swift test --sanitize=thread --scratch-path .build/thread-sanitizer
+        run: |
+          swift build --build-tests --sanitize=thread --scratch-path .build/thread-sanitizer
+          swift test --skip-build --sanitize=thread --scratch-path .build/thread-sanitizer --filter FogMachineTests
+          swift test --skip-build --sanitize=thread --scratch-path .build/thread-sanitizer --skip FogMachineTests
       - name: Build the macOS app
         if: ${{ !cancelled() }}
         run: >
           xcodebuild -project App/FogMachine.xcodeproj -scheme FogMachineApp
           -destination platform=macOS SWIFT_OPTIMIZATION_LEVEL=-O
           CODE_SIGN_IDENTITY=- build
-      - name: Test the iOS app
+      - name: Build the iOS app and its UI tests
         if: ${{ !cancelled() }}
-        run: .github/scripts/ui-tests.sh "iPhone 17 Pro"
+        run: >
+          xcodebuild -project App/FogMachine.xcodeproj -scheme FogMachineApp
+          -destination 'generic/platform=iOS Simulator' SWIFT_OPTIMIZATION_LEVEL=-O
+          CODE_SIGN_IDENTITY=- build-for-testing

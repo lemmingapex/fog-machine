@@ -23,6 +23,9 @@ xcodebuild -project App/FogMachine.xcodeproj -scheme FogMachineApp \
     -destination 'platform=iOS Simulator,name=iPhone 18 Pro' SWIFT_OPTIMIZATION_LEVEL=-O test
 ```
 
+GitHub only builds the app for each pull request, because it often has no Mac available that is fast enough for the UI
+tests. To run them there, start the "UI tests" workflow by hand.
+
 To include the test that shares work with another device, start `fog worker --name "fog worker"` on the same Mac with
 `FOG_GROUP` set, and put `TEST_RUNNER_FOG_GROUP=$FOG_GROUP` in front of `xcodebuild`.
 

@@ -1,0 +1,16 @@
+name: UI tests
+
+# Started by hand, because these tests need a Mac with Apple silicon, and GitHub often has none available. If it drops the
+# job after 15 minutes, start it again.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/scripts/ui-tests.sh "iPhone 17 Pro"

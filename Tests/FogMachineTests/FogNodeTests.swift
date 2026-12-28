@@ -3,7 +3,7 @@ import Testing
 
 @testable import FogMachine
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(3)))
 struct FogNodeTests {
     let network = LoopbackNetwork()
     let keeper = NodeKeeper()
@@ -59,7 +59,8 @@ struct FogNodeTests {
     @Test func fastPeersDoMore() async throws {
         let a = try await startNode("a", slots: 1)
         let fast = try await startNode("fast", [SumTool(delay: .milliseconds(2))])
-        let slow = try await startNode("slow", [SumTool(delay: .milliseconds(60))])
+        // Much slower, because a busy machine can turn the other delays into tens of milliseconds.
+        let slow = try await startNode("slow", [SumTool(delay: .milliseconds(500))])
         try await waitForPeers(a, 2)
         let result = try await a.run(SumTool(delay: .milliseconds(30)), input: 1000)
         let pieces = result.statistics.contributions.mapValues(\.pieces)

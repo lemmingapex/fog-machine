@@ -7,7 +7,7 @@ import Testing
 
 /// Uses real encrypted connections, but only on this machine and without Bonjour, so that the results don't
 /// depend on the network.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(3)))
 struct NetworkTransportTests {
     let keeper = NodeKeeper()
 
@@ -173,7 +173,7 @@ struct NetworkTransportTests {
         #expect(await a.node.peers.count == 1, "the connection itself is still good")
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [(work: 3000, result: 10), (work: 10, result: 3000)])
+    @Test(.timeLimit(.minutes(3)), arguments: [(work: 3000, result: 10), (work: 10, result: 3000)])
     func otherDevicesTakeOverPiecesThatAreTooLargeToSend(size: (work: Int, result: Int)) async throws {
         let code = GroupCode()
         let tool = PayloadTool(workSize: size.work, resultSize: size.result)

@@ -84,7 +84,7 @@ struct TimedOut: Error {}
 /// Polls until the condition holds. Fails the test if that takes too long.
 func eventually(
     _ comment: Comment,
-    within limit: Duration = .seconds(5),
+    within limit: Duration = .seconds(30),
     _ condition: () async -> Bool
 ) async throws {
     let deadline = ContinuousClock.now + limit
