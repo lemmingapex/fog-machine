@@ -13,6 +13,10 @@ final class JobRunner<Result: Sendable> {
 
     private var task: Task<Void, Never>?
 
+    // Not needed by the app, but without it the compiler of Xcode 26 crashes in optimized builds:
+    // https://github.com/swiftlang/swift/issues/90150
+    deinit {}
+
     typealias ProgressHandler = @Sendable (JobProgress) -> Void
 
     /// - Parameter job: Does the work and returns the result along with the statistics to show.

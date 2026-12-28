@@ -12,40 +12,33 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# These jobs use Xcode 26 on purpose. GitHub has few machines with Xcode 27 (`xcode-27`), and drops jobs that have waited
-# for one for 15 minutes.
+# Everything runs in one job, with Xcode 26. GitHub drops jobs that have waited 15 minutes for a machine. That happened
+# often with several jobs at once, and with `xcode-27`, of which there are few.
 jobs:
-  package:
+  test:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - run: swift --version
       - name: Check formatting
         run: swift format lint --strict --recursive Sources Tests Examples App Package.swift
-      - name: Build
-        run: swift build --build-tests -Xswiftc -warnings-as-errors
-      - name: Test
-        run: swift test --skip-build -Xswiftc -warnings-as-errors
-      - name: Test with Thread Sanitizer
+
+      # The other checks are independent. Run them all, even if one has failed.
+      - name: Test the package
+        if: ${{ !cancelled() }}
+        run: |
+          swift build --build-tests -Xswiftc -warnings-as-errors
+          swift test --skip-build -Xswiftc -warnings-as-errors
+      - name: Test the package with Thread Sanitizer
         if: ${{ !cancelled() }}
         run: swift test --sanitize=thread --scratch-path .build/thread-sanitizer
-
-  app-macos:
-    name: app (macOS)
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: >
+      - name: Build the macOS app
+        if: ${{ !cancelled() }}
+        run: >
           xcodebuild -project App/FogMachine.xcodeproj -scheme FogMachineApp
           -destination platform=macOS SWIFT_OPTIMIZATION_LEVEL=-O
           CODE_SIGN_IDENTITY=- build
-
-  app-ios:
-    name: app (iOS)
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - run: .github/scripts/ui-tests.sh "iPhone 17 Pro"
+      - name: Test the iOS app
+        if: ${{ !cancelled() }}
+        run: .github/scripts/ui-tests.sh "iPhone 17 Pro"
