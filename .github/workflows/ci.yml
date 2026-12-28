@@ -12,11 +12,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# The jobs run one after another. There are few machines with this version of Xcode, and GitHub drops jobs that have
-# waited for one for 15 minutes.
+# These jobs use Xcode 26 on purpose. GitHub has few machines with Xcode 27 (`xcode-27`), and drops jobs that have waited
+# for one for 15 minutes.
 jobs:
   package:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -33,10 +33,7 @@ jobs:
 
   app-macos:
     name: app (macOS)
-    needs: package
-    # Also report on the app if the package has problems.
-    if: ${{ !cancelled() }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -47,10 +44,8 @@ jobs:
 
   app-ios:
     name: app (iOS)
-    needs: app-macos
-    if: ${{ !cancelled() }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - run: .github/scripts/ui-tests.sh
+      - run: .github/scripts/ui-tests.sh "iPhone 17 Pro"
