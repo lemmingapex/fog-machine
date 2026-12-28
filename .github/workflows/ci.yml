@@ -12,11 +12,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Everything runs in one job, with Xcode 26. GitHub drops jobs that have waited 15 minutes for a machine. That happened
-# often with several jobs at once, and with `xcode-27`, of which there are few.
+# GitHub drops jobs that have waited 15 minutes for a machine. That happened often on Macs with Apple silicon (`macos-26`
+# and `xcode-27`), so this uses an Intel Mac, and only one.
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
