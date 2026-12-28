@@ -22,8 +22,8 @@ public final class LoopbackNetwork: Sendable {
         members.withLock { members in
             guard members[transport.localID] == nil else { return }
             for other in members.values {
-                other.yield(.connected(transport.localID))
-                transport.yield(.connected(other.localID))
+                other.yield(.connected(ConnectionID(peer: transport.localID)))
+                transport.yield(.connected(ConnectionID(peer: other.localID)))
             }
             members[transport.localID] = transport
         }
@@ -33,8 +33,8 @@ public final class LoopbackNetwork: Sendable {
         members.withLock { members in
             guard let transport = members.removeValue(forKey: id) else { return }
             for other in members.values {
-                other.yield(.disconnected(id))
-                transport.yield(.disconnected(other.localID))
+                other.yield(.disconnected(ConnectionID(peer: id)))
+                transport.yield(.disconnected(ConnectionID(peer: other.localID)))
             }
         }
     }
@@ -44,7 +44,7 @@ public final class LoopbackNetwork: Sendable {
             guard members[sender] != nil, let target = members[receiver] else {
                 throw TransportError.notConnected(receiver)
             }
-            target.yield(.received(message, from: sender))
+            target.yield(.received(message, from: ConnectionID(peer: sender)))
         }
     }
 }
@@ -67,13 +67,13 @@ public final class LoopbackTransport: Transport {
 
     public func stop() async { network.leave(localID) }
 
-    public func send(_ message: Data, to peer: PeerID) async throws {
+    public func send(_ message: Data, over connection: ConnectionID) async throws {
         if latency > .zero { try await Task.sleep(for: latency) }
-        try network.deliver(message, from: localID, to: peer)
+        try network.deliver(message, from: localID, to: connection.peer)
     }
 
     /// There are no individual connections to drop, so this removes the peer from the network altogether.
-    public func disconnect(_ peer: PeerID) async { network.leave(peer) }
+    public func disconnect(_ connection: ConnectionID) async { network.leave(connection.peer) }
 
     fileprivate func yield(_ event: TransportEvent) { continuation.yield(event) }
 }

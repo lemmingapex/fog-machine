@@ -32,6 +32,9 @@ struct TerrainMap {
         private var picture: Picture?
         private var pictureOverlay: PictureOverlay?
         private var markers: [Marker] = []
+        #if os(macOS)
+            private var pendingClick: Task<Void, Never>?
+        #endif
 
         func makeMap() -> MapView {
             let map = MapView()
@@ -55,10 +58,25 @@ struct TerrainMap {
         }
 
         @objc private func tapped(_ recognizer: TapRecognizer) {
-            guard let map = recognizer.view as? MKMapView else { return }
+            guard let map = recognizer.view as? MapView else { return }
+            #if os(macOS)
+                pendingClick?.cancel()
+                guard NSApp.currentEvent?.clickCount ?? 1 == 1 else { return }
+            #endif
+            // Selecting a marker must not move the area.
+            guard !map.hasMarker(at: recognizer.location(in: map)) else { return }
             let point = map.convert(recognizer.location(in: map), toCoordinateFrom: map)
             let coordinate = Coordinate(latitude: point.latitude, longitude: point.longitude)
-            if coordinate.isValid { onTap(coordinate) }
+            guard coordinate.isValid else { return }
+            #if os(macOS)
+                // A double click zooms, so wait for a possible second click before moving the area.
+                pendingClick = Task {
+                    try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+                    if !Task.isCancelled { onTap(coordinate) }
+                }
+            #else
+                onTap(coordinate)
+            #endif
         }
 
         func update(_ map: MapView, with content: TerrainMap) {
@@ -133,6 +151,16 @@ final class MapView: MKMapView {
         guard always || !visibleMapRect.contains(rect) else { return }
         let margin = rect.insetBy(dx: -rect.width * 0.1, dy: -rect.height * 0.1)
         setVisibleMapRect(margin, animated: !always)
+    }
+
+    func hasMarker(at point: CGPoint) -> Bool {
+        annotations(in: visibleMapRect).contains { annotation in
+            guard let annotation = annotation as? any MKAnnotation, let marker = view(for: annotation) else {
+                return false
+            }
+            // A few points more, because that is what the system accepts as well.
+            return marker.convert(marker.bounds, to: self).insetBy(dx: -6, dy: -6).contains(point)
+        }
     }
 
     /// MapKit doesn't draw custom overlays by itself if the map was moved around the time it appeared, or was

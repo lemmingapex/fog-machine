@@ -119,10 +119,10 @@ pieces at a time, played the part of four devices, and communicated over encrypt
 | Job | One process | Four processes | Speedup |
 |---|--:|--:|--:|
 | Site plan, 20 candidates | 0.018 s | 0.008 s | 2.4× |
-| Site plan, 2,000 candidates | 0.90 s | 0.25 s | 3.6× |
-| Site plan, 10,000 candidates | 3.92 s | 1.14 s | 3.4× |
-| Search area, 10,000 walks | 0.073 s | 0.023 s | 3.2× |
-| Search area, 1,000,000 walks | 6.83 s | 2.19 s | 3.1× |
+| Site plan, 2,000 candidates | 0.90 s | 0.25 s | 3.7× |
+| Site plan, 10,000 candidates | 3.93 s | 1.16 s | 3.4× |
+| Search area, 10,000 walks | 0.086 s | 0.029 s | 3.0× |
+| Search area, 1,000,000 walks | 8.52 s | 2.86 s | 3.0× |
 
 **Expect less from real devices.** Here, data never travels over the air, and all "devices" are equally fast. Wi-Fi
 adds delays that will cancel the gain for the shortest jobs. Nobody has measured version 5 on several physical

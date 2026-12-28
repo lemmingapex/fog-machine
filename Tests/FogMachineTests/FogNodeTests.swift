@@ -195,12 +195,12 @@ struct FogNodeTests {
         let intruder = network.makeTransport()
         try await intruder.start()
         let events = await a.events()
-        try await intruder.send(Data("garbage".utf8), to: a.info.id)
+        try await intruder.send(Data("garbage".utf8), over: ConnectionID(peer: a.info.id))
         for await event in events {
             if case .log(let text) = event, text.contains("invalid message") { break }
         }
         try await eventually("intruder is disconnected") {
-            (try? await intruder.send(Data(), to: a.info.id)) == nil
+            (try? await intruder.send(Data(), over: ConnectionID(peer: a.info.id))) == nil
         }
         #expect(try await a.run(SumTool(), input: 100).output == SumTool.expected(100))
     }
@@ -219,10 +219,31 @@ struct FogNodeTests {
                 payload: try WireCoder.encode(SumTool.Piece(lower: 0, upper: 10))
             ),
         ] {
-            try? await intruder.send(try WireCoder.encode(message), to: a.info.id)
+            try? await intruder.send(try WireCoder.encode(message), over: ConnectionID(peer: a.info.id))
         }
         try await Task.sleep(for: .milliseconds(100))
         #expect(processed.value == 0)
+    }
+
+    @Test func failuresOnAnOldConnectionDontAffectItsReplacement() async throws {
+        let transport = ReplacingTransport()
+        let node = FogNode(name: "a", transport: transport, tools: [SumTool()])
+        keeper.keep(node)
+        try await node.start()
+        let old = ConnectionID(peer: PeerID(), number: 1)
+        let new = ConnectionID(peer: old.peer, number: 2)
+        transport.failing = old
+        transport.report(.connected(old))
+        transport.report(.connected(new))
+        let info = PeerInfo(id: old.peer, name: "b", system: "", slots: 1, tools: [])
+        // Late events of the old connection must be ignored as well.
+        transport.report(.received(Data("garbage".utf8), from: old))
+        transport.report(.disconnected(old))
+        transport.report(.received(try WireCoder.encode(Message.hello(info)), from: new))
+        try await eventually("introduced") { await node.peers.map(\.name) == ["b"] }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await node.peers.map(\.name) == ["b"])
+        #expect(!transport.disconnected.contains(new))
     }
 
     @Test func survivesInvalidResults() async throws {
@@ -232,9 +253,9 @@ struct FogNodeTests {
         let answering = Task {
             for await event in liar.events {
                 switch event {
-                case .connected(let peer):
-                    try await liar.send(try WireCoder.encode(Message.hello(info)), to: peer)
-                case .received(let data, let peer):
+                case .connected(let connection):
+                    try await liar.send(try WireCoder.encode(Message.hello(info)), over: connection)
+                case .received(let data, let connection):
                     guard case .work(let job, let piece, _) = try WireCoder.decode(Message.self, from: data)
                     else {
                         continue
@@ -246,7 +267,7 @@ struct FogNodeTests {
                             payload: Data("no".utf8),
                             seconds: 0
                         )
-                        try await liar.send(try WireCoder.encode(reply), to: peer)
+                        try await liar.send(try WireCoder.encode(reply), over: connection)
                     }
                 default: break
                 }

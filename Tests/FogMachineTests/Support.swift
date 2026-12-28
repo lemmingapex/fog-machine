@@ -96,3 +96,32 @@ func eventually(
         try await Task.sleep(for: .milliseconds(10))
     }
 }
+
+/// Reports whatever a test tells it to. Sending over one of the connections can be made to fail after a moment.
+final class ReplacingTransport: Transport {
+    let localID = PeerID()
+    let events: AsyncStream<TransportEvent>
+    private let continuation: AsyncStream<TransportEvent>.Continuation
+    private let state = Mutex((failing: ConnectionID?.none, disconnected: [ConnectionID]()))
+
+    init() { (events, continuation) = AsyncStream.makeStream() }
+
+    var failing: ConnectionID? {
+        get { state.withLock { $0.failing } }
+        set { state.withLock { $0.failing = newValue } }
+    }
+    var disconnected: [ConnectionID] { state.withLock { $0.disconnected } }
+
+    func report(_ event: TransportEvent) { continuation.yield(event) }
+    func start() async throws {}
+    func stop() async {}
+    func disconnect(_ connection: ConnectionID) async {
+        state.withLock { $0.disconnected.append(connection) }
+    }
+
+    func send(_ message: Data, over connection: ConnectionID) async throws {
+        guard connection == failing else { return }
+        try? await Task.sleep(for: .milliseconds(20))
+        throw TransportError.connectionClosed
+    }
+}

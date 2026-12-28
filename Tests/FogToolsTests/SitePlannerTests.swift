@@ -106,4 +106,13 @@ struct SitePlannerTests {
         let partial = SitePlannerTool.Partial(candidates: [GridCell(row: 0, column: 0)], coverage: [])
         #expect(throws: FogError.invalidPartial) { try tool.merge([partial], input: good) }
     }
+
+    /// Peers only call `process`, with whatever input they receive.
+    @Test func refusesInvalidInputFromOthers() throws {
+        var input = SitePlannerTool.Input(grid: hills(rows: 9, columns: 9), sight: LineOfSight(range: 100))
+        input.targets = 0
+        #expect(throws: ToolError.self) {
+            try SitePlannerTool().process([GridCell(row: 0, column: 0)], input: input)
+        }
+    }
 }

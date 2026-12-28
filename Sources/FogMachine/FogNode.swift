@@ -20,6 +20,7 @@ public actor FogNode {
 
     /// A connected peer.
     private struct Peer {
+        let id: ConnectionID
         /// Known once the peer has introduced itself.
         var info: PeerInfo?
         let outbox: AsyncStream<Outgoing>.Continuation
@@ -329,21 +330,25 @@ public actor FogNode {
     private func handle(_ event: TransportEvent) {
         guard phase == .running else { return }
         switch event {
-        case .connected(let peer): addPeer(peer)
-        case .disconnected(let peer): dropPeer(peer)
+        case .connected(let connection): addPeer(connection)
+        case .disconnected(let connection):
+            if connections[connection.peer]?.id == connection { dropPeer(connection.peer) }
         case .log(let text): emit(.log(text))
-        case .received(let data, let peer):
+        case .received(let data, let connection):
+            let peer = connection.peer
+            guard connections[peer]?.id == connection else { return }
             do {
                 try handle(try WireCoder.decode(Message.self, from: data), from: peer)
             } catch {
                 emit(.log("Disconnecting \(peer.short), which sent an invalid message: \(error)"))
                 dropPeer(peer)
-                Task { [transport] in await transport.disconnect(peer) }
+                Task { [transport] in await transport.disconnect(connection) }
             }
         }
     }
 
-    private func addPeer(_ peer: PeerID) {
+    private func addPeer(_ connection: ConnectionID) {
+        let peer = connection.peer
         dropPeer(peer)
         // Messages go through a queue, so they stay in order and slow connections don't block the node.
         let (messages, outbox) = AsyncStream<Outgoing>.makeStream()
@@ -357,26 +362,26 @@ public actor FogNode {
                     continue
                 }
                 do {
-                    try await transport.send(data, to: peer)
+                    try await transport.send(data, over: connection)
                 } catch let error as TransportError where error.isTooLarge {
                     // The connection is fine. The affected pieces will be processed elsewhere.
                     await self?.emit(.log("Skipped a message to \(peer.short): \(error)"))
                 } catch {
                     if Task.isCancelled { return }
-                    await self?.sendFailed(to: peer, error)
+                    await self?.sendFailed(over: connection, error)
                 }
             }
         }
-        connections[peer] = Peer(info: nil, outbox: outbox, sender: sender)
+        connections[peer] = Peer(id: connection, info: nil, outbox: outbox, sender: sender)
         send(.hello(info), to: peer)
     }
 
     /// The peer won't get that message, so it can no longer be relied on.
-    private func sendFailed(to peer: PeerID, _ error: any Error) async {
-        guard connections[peer] != nil else { return }
-        emit(.log("Lost \(peer.short): \(error)"))
-        dropPeer(peer)
-        await transport.disconnect(peer)
+    private func sendFailed(over connection: ConnectionID, _ error: any Error) async {
+        guard connections[connection.peer]?.id == connection else { return }
+        emit(.log("Lost \(connection.peer.short): \(error)"))
+        dropPeer(connection.peer)
+        await transport.disconnect(connection)
     }
 
     private func dropPeer(_ peer: PeerID) {

@@ -28,6 +28,7 @@ final class AppModel {
     let tileStore: TileStore
 
     private var node: FogNode?
+    private var runningJobs = 0 { didSet { updateIdleTimer() } }
     private var listener: Task<Void, Never>?
     /// Connecting and disconnecting take a moment, and must not overlap.
     private var transition: Task<Void, Never>?
@@ -145,10 +146,10 @@ final class AppModel {
         if log.count > 200 { log.removeLast() }
     }
 
-    /// Keeps the screen on while others may need this device, because iOS stops the app when it locks.
+    /// Keeps the screen on during jobs and while others may need this device, because iOS stops the app when it locks.
     private func updateIdleTimer() {
         #if os(iOS)
-            UIApplication.shared.isIdleTimerDisabled = !peers.isEmpty
+            UIApplication.shared.isIdleTimerDisabled = !peers.isEmpty || runningJobs > 0
         #endif
     }
 
@@ -158,6 +159,8 @@ final class AppModel {
         input: Tool.Input,
         progress: @escaping @Sendable (JobProgress) -> Void
     ) async throws -> JobResult<Tool.Output> {
+        runningJobs += 1
+        defer { runningJobs -= 1 }
         await transition?.value
         guard let node else { throw FogError.notRunning }
         return try await node.run(tool, input: input, progress: progress)

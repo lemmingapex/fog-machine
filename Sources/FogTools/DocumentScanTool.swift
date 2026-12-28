@@ -67,13 +67,31 @@ public struct DocumentScanTool: FogTool {
         } else {
             request.recognitionLanguages = input.languages.map { Locale.Language(identifier: $0) }
         }
-        let observations = try await request.perform(on: image)
+        let observations: [RecognizedTextObservation]
+        do {
+            observations = try await request.perform(on: image)
+        } catch {
+            try Task.checkCancellation()
+            // For example, Vision refuses images that are only a few pixels wide.
+            return ScannedPage(name: work.name, lines: [], confidence: 0, problem: error.localizedDescription)
+        }
         let lines = observations.compactMap { $0.topCandidates(1).first }
         let confidence = lines.reduce(0) { $0 + Double($1.confidence) } / Double(max(1, lines.count))
         return ScannedPage(name: work.name, lines: lines.map(\.string), confidence: confidence, problem: nil)
     }
 
-    public func merge(_ partials: [ScannedPage], input: Input) -> [ScannedPage] { partials }
+    public func merge(_ partials: [ScannedPage], input: Input) throws -> [ScannedPage] {
+        guard partials.count == input.documents.count else { throw FogError.invalidPartial }
+        // Don't trust names that come back from other devices, because they may be used as file names.
+        return zip(partials, input.documents).map { page, document in
+            ScannedPage(
+                name: document.name,
+                lines: page.lines,
+                confidence: page.confidence,
+                problem: page.problem
+            )
+        }
+    }
 }
 
 public struct ScannedPage: Codable, Hashable, Sendable {

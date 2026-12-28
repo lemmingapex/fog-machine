@@ -140,6 +140,10 @@ extension Array where Element: FixedWidthInteger {
     }
 
     public init(littleEndianData data: Data) {
+        guard data.count >= MemoryLayout<Element>.size else {
+            self = []
+            return
+        }
         let size = MemoryLayout<Element>.size
         self.init(unsafeUninitializedCapacity: data.count / size) { buffer, count in
             count = data.count / size

@@ -46,10 +46,15 @@ public struct SitePlannerTool: FogTool {
 
     public init() {}
 
-    public func split(_ input: Input, into pieces: Int) throws -> [[GridCell]] {
+    /// Checked on every device, because the input may come from another one.
+    private func validate(_ input: Input) throws {
         guard input.sites > 0, input.candidates > 0, input.targets > 0, input.sight.range > 0 else {
             throw ToolError.invalidInput("sites, candidates, targets and range must be positive")
         }
+    }
+
+    public func split(_ input: Input, into pieces: Int) throws -> [[GridCell]] {
+        try validate(input)
         let candidates = Self.candidates(in: input.grid, count: input.candidates)
         let size = max(1, (candidates.count + pieces - 1) / max(1, pieces))
         return stride(from: 0, to: candidates.count, by: size).map {
@@ -58,6 +63,7 @@ public struct SitePlannerTool: FogTool {
     }
 
     public func process(_ work: [GridCell], input: Input) throws -> Partial {
+        try validate(input)
         guard work.allSatisfy(input.grid.contains) else {
             throw ToolError.invalidInput("candidate outside the area")
         }

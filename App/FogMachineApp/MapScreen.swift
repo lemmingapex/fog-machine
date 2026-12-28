@@ -80,11 +80,26 @@ struct MapScreen<Panel: View, Footer: View>: View {
 }
 
 private struct LocationError: LocalizedError {
+    static let unavailable = LocationError(errorDescription: "No position is available right now.")
     let errorDescription: String?
 }
 
 /// Asks for permission if needed, and returns the first position that is good enough to center a map on.
 private func currentLocation() async throws -> Coordinate {
+    try await withThrowingTaskGroup(of: Coordinate.self) { group in
+        group.addTask { try await firstUsableLocation() }
+        group.addTask {
+            // Long enough to answer the question about permission.
+            try await Task.sleep(for: .seconds(30))
+            throw LocationError.unavailable
+        }
+        defer { group.cancelAll() }
+        guard let location = try await group.next() else { throw LocationError.unavailable }
+        return location
+    }
+}
+
+private func firstUsableLocation() async throws -> Coordinate {
     let manager = CLLocationManager()
     if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
     // The request is withdrawn if the manager goes away.
@@ -94,14 +109,15 @@ private func currentLocation() async throws -> Coordinate {
         {
             throw LocationError(errorDescription: "Allow Fog Machine to use your location in Settings.")
         }
-        if let location = update.location, location.horizontalAccuracy < 1000 {
+        // With only approximate location allowed, a better one never comes.
+        if let location = update.location, location.horizontalAccuracy < 1000 || update.accuracyLimited {
             return Coordinate(
                 latitude: location.coordinate.latitude,
                 longitude: location.coordinate.longitude
             )
         }
     }
-    throw LocationError(errorDescription: "No position is available right now.")
+    throw LocationError.unavailable
 }
 
 /// A slider with its name and current value.

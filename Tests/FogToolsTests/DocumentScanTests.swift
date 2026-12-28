@@ -53,4 +53,23 @@ struct DocumentScanTests {
         #expect(pages.count == 20)
         #expect(pages.allSatisfy { $0.problem != nil })
     }
+
+    @Test func imagesThatVisionRefusesDontStopTheOthers() async throws {
+        let documents = [
+            Document(name: "tiny", data: try makePage([], width: 1, height: 1)),
+            Document(name: "page", data: try makePage(["Bring a headlamp"])),
+        ]
+        let pages = try await run(DocumentScanTool(), input: .init(documents: documents), nodes: 1).output
+        #expect(pages.map(\.name) == ["tiny", "page"])
+        #expect(pages[0].lines.isEmpty)
+        #expect(pages[1].lines == ["Bring a headlamp"])
+    }
+
+    /// Names are used as file names, so they must not come from another device.
+    @Test func ignoresNamesFromOtherDevices() throws {
+        let input = DocumentScanTool.Input(documents: [Document(name: "page", data: Data())])
+        let forged = ScannedPage(name: "../../escaped", lines: ["text"], confidence: 1, problem: nil)
+        #expect(try DocumentScanTool().merge([forged], input: input).map(\.name) == ["page"])
+        #expect(throws: FogError.invalidPartial) { try DocumentScanTool().merge([], input: input) }
+    }
 }

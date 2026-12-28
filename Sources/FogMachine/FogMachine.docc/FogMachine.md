@@ -47,5 +47,6 @@ Apps must declare `NSLocalNetworkUsageDescription` and `NSBonjourServices` in th
 - ``LoopbackNetwork``
 - ``LoopbackTransport``
 - ``Transport``
+- ``ConnectionID``
 - ``TransportEvent``
 - ``TransportError``

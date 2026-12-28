@@ -14,7 +14,7 @@ public struct WalkModel: Hashable, Codable, Sendable {
     public var persistence: Double
     /// The chance per hour that a walker stops and stays put.
     public var stoppingRate: Double
-    /// The steepest ground that can be walked, as rise over run.
+    /// The steepest ground that can be walked, as rise over run. Steeper ground can't be crossed in any direction.
     public var maximumSlope: Double
 
     public init(
@@ -80,8 +80,9 @@ public struct WalkModel: Hashable, Codable, Sendable {
         seed: UInt64,
         into heatMap: inout HeatMap
     ) {
-        // One sample per step. Shorter steps would see the same elevations again.
+        // Steps as long as a cell can't jump over a ridge or a ditch.
         let stride = min(grid.cellWidth, grid.cellHeight)
+        guard stride > 0, stride.isFinite else { return }
         let headings = Self.headings
         let preferences = Self.preferences(forMeanCosine: exp(-stride / max(persistence, 1e-9)))
         let width = Double(grid.columns - 1) * grid.cellWidth
@@ -89,11 +90,27 @@ public struct WalkModel: Hashable, Codable, Sendable {
         let time = hours * 3600
 
         grid.elevations.withUnsafeBufferPointer { elevations in
-            func elevation(_ x: Double, _ y: Double) -> Double? {
-                guard x >= 0, y >= 0, x <= width, y <= height else { return nil }
-                let column = Int((x / grid.cellWidth).rounded())
-                let row = Int((y / grid.cellHeight).rounded())
-                return Double(elevations[row * grid.columns + column])
+            /// Walking speed in a direction, given as a vector of length one, or zero if the ground is too steep.
+            /// Distances are measured from the northwest corner. Outside the grid there is no elevation, so assume
+            /// level ground.
+            func speed(atX x: Double, y: Double, towardX dx: Double, y dy: Double) -> Double {
+                guard x >= 0, y >= 0, x < width, y < height else { return Self.speed(onSlope: 0) }
+                let across = x / grid.cellWidth
+                let down = y / grid.cellHeight
+                let column = min(Int(across), grid.columns - 2)
+                let row = min(Int(down), grid.rows - 2)
+                let index = row * grid.columns + column
+                let northwest = Double(elevations[index])
+                let northeast = Double(elevations[index + 1])
+                let southwest = Double(elevations[index + grid.columns])
+                let southeast = Double(elevations[index + grid.columns + 1])
+                // Interpolate between the four samples around this position.
+                let (u, v) = (across - Double(column), down - Double(row))
+                let east = ((northeast - northwest) * (1 - v) + (southeast - southwest) * v) / grid.cellWidth
+                let south =
+                    ((southwest - northwest) * (1 - u) + (southeast - northeast) * u) / grid.cellHeight
+                guard east * east + south * south <= maximumSlope * maximumSlope else { return 0 }
+                return Self.speed(onSlope: east * dx + south * dy)
             }
 
             var weights = [Double](repeating: 0, count: 8)
@@ -102,7 +119,6 @@ public struct WalkModel: Hashable, Codable, Sendable {
                 var random = SplitMix64(seed: seed, stream: UInt64(walker))
                 var x = Double(start.column) * grid.cellWidth
                 var y = Double(start.row) * grid.cellHeight
-                var ground = Double(elevations[start.row * grid.columns + start.column])
                 var heading = random.unit() * 2 * .pi
                 var remaining = time
                 if stoppingRate > 0 {
@@ -116,11 +132,13 @@ public struct WalkModel: Hashable, Codable, Sendable {
                     var total = 0.0
                     for index in 0..<8 {
                         let direction = turn + headings[index]
-                        // Outside the grid there is no elevation, so assume level ground.
-                        let next =
-                            elevation(x + stride * cos(direction), y - stride * sin(direction)) ?? ground
-                        let slope = (next - ground) / stride
-                        speeds[index] = abs(slope) > maximumSlope ? 0 : Self.speed(onSlope: slope)
+                        let (dx, dy) = (cos(direction), -sin(direction))
+                        speeds[index] = speed(
+                            atX: x + stride / 2 * dx,
+                            y: y + stride / 2 * dy,
+                            towardX: dx,
+                            y: dy
+                        )
                         weights[index] = speeds[index] * preferences[index]
                         total += weights[index]
                     }
@@ -142,11 +160,10 @@ public struct WalkModel: Hashable, Codable, Sendable {
                     remaining -= duration
                     x += distance * cos(heading)
                     y -= distance * sin(heading)
-                    guard let reached = elevation(x, y) else {
+                    guard x >= 0, y >= 0, x <= width, y <= height else {
                         isOutside = true
                         break
                     }
-                    ground = reached
                 }
 
                 if isOutside {

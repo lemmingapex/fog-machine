@@ -81,6 +81,35 @@ struct WalkModelTests {
         #expect(map.outside <= 4)
     }
 
+    /// Cells are only half as wide as high at 60° north. That must not make slopes to the north look steeper.
+    @Test func slopesAreEquallySteepInAllDirections() {
+        func spread(alongRows: Bool) -> (along: Double, across: Double) {
+            let flat = makeGrid(rows: 121, columns: 241, north: 60)
+            // An even slope of 0.6, uphill to the south or to the east.
+            let rise = 0.6 * (alongRows ? flat.cellHeight : flat.cellWidth)
+            let grid = makeGrid(rows: 121, columns: 241, north: 60) { row, column in
+                Int((rise * Double(alongRows ? row : column)).rounded())
+            }
+            let map = simulate(
+                WalkModel(hours: 2, stoppingRate: 0),
+                grid,
+                from: GridCell(row: 60, column: 120)
+            )
+            var squares = (rows: 0.0, columns: 0.0)
+            for cell in grid.allCells {
+                let count = Double(map[cell.row, cell.column])
+                squares.rows += count * pow(Double(cell.row - 60) * grid.cellHeight, 2)
+                squares.columns += count * pow(Double(cell.column - 120) * grid.cellWidth, 2)
+            }
+            let (rows, columns) = (squares.rows.squareRoot(), squares.columns.squareRoot())
+            return alongRows ? (rows, columns) : (columns, rows)
+        }
+        let north = spread(alongRows: true)
+        let east = spread(alongRows: false)
+        #expect(abs(north.along / east.along - 1) < 0.08, "\(north) \(east)")
+        #expect(abs(north.across / east.across - 1) < 0.08, "\(north) \(east)")
+    }
+
     @Test func cliffsStopWalkers() {
         // A plateau surrounded by a drop of 1000 meters.
         let grid = makeGrid(rows: 61, columns: 61) { row, column in

@@ -65,6 +65,16 @@ final class FogMachineUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["coverage"].waitForExistence(timeout: 60))
         assertMapShowsPicture { r, g, _ in g - r > 60 }
         keepScreenshot("plan")
+
+        // Looking at a marker keeps the plan, but choosing another place removes it.
+        let marker = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH 'Site 1,'")
+        )
+        marker.firstMatch.tap()
+        sleep(1)
+        XCTAssertTrue(app.staticTexts["coverage"].exists)
+        app.maps.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).tap()
+        XCTAssertTrue(app.staticTexts["coverage"].waitForNonExistence(timeout: 5))
     }
 
     @MainActor

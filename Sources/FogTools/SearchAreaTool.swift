@@ -44,13 +44,26 @@ public struct SearchAreaTool: FogTool {
 
     public init() {}
 
-    public func split(_ input: Input, into pieces: Int) throws -> [Work] {
-        guard input.grid.cell(at: input.start) != nil else {
+    /// Checked on every device, because the input may come from another one.
+    private func validate(_ input: Input) throws -> GridCell {
+        guard let start = input.grid.cell(at: input.start) else {
             throw ToolError.invalidInput("the last known position is outside the area")
         }
-        guard (1...1_000_000_000).contains(input.walkers), input.model.hours > 0, input.model.pace > 0 else {
-            throw ToolError.invalidInput("walkers, hours and pace must be positive")
+        guard input.grid.rows > 1, input.grid.columns > 1 else {
+            throw ToolError.invalidInput("the area is too small")
         }
+        guard (1...1_000_000_000).contains(input.walkers) else {
+            throw ToolError.invalidInput("walkers must be from 1 to 1,000,000,000")
+        }
+        guard input.model.hours > 0, input.model.hours <= 1000, input.model.pace > 0, input.model.pace <= 10
+        else {
+            throw ToolError.invalidInput("hours must be from 0 to 1000, and pace from 0 to 10")
+        }
+        return start
+    }
+
+    public func split(_ input: Input, into pieces: Int) throws -> [Work] {
+        _ = try validate(input)
         let size = max(1, (input.walkers + pieces - 1) / max(1, pieces))
         return stride(from: 0, to: input.walkers, by: size).map {
             Work(first: $0, count: min(size, input.walkers - $0))
@@ -58,7 +71,8 @@ public struct SearchAreaTool: FogTool {
     }
 
     public func process(_ work: Work, input: Input) throws -> HeatMap {
-        guard let start = input.grid.cell(at: input.start), work.first >= 0, work.count >= 0,
+        let start = try validate(input)
+        guard (0...input.walkers).contains(work.first), (0...input.walkers).contains(work.count),
             work.first <= input.walkers - work.count
         else { throw ToolError.invalidInput("no such walkers") }
         var map = HeatMap(for: input.grid)

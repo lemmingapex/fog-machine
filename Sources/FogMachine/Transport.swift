@@ -2,8 +2,9 @@ import Foundation
 
 /// Moves data between nodes. Fog Machine ships with ``NetworkTransport`` and ``LoopbackTransport``.
 ///
-/// Messages sent to one peer must arrive complete and in order. For each peer, a transport must report
-/// `connected` before any `received`, and nothing after `disconnected` until the peer connects again.
+/// Messages sent over one connection must arrive complete and in order. For each connection, a transport must
+/// report `connected` before any `received`, and nothing after `disconnected`. There must be at most one connection
+/// to a peer at a time.
 public protocol Transport: Sendable {
     var localID: PeerID { get }
 
@@ -13,17 +14,30 @@ public protocol Transport: Sendable {
     func start() async throws
     func stop() async
 
-    /// Sends one message. Returns when the transport is ready to accept more data for this peer.
-    func send(_ message: Data, to peer: PeerID) async throws
+    /// Sends one message. Returns when the transport is ready to accept more data for this connection, and throws if
+    /// it is no longer in use, even if there is a newer one to the same peer.
+    func send(_ message: Data, over connection: ConnectionID) async throws
 
-    /// Drops the connection to a peer.
-    func disconnect(_ peer: PeerID) async
+    /// Closes a connection. Does nothing if it is no longer in use.
+    func disconnect(_ connection: ConnectionID) async
+}
+
+/// Identifies one connection to a peer. A peer that reconnects gets a new one.
+public struct ConnectionID: Hashable, Sendable {
+    public let peer: PeerID
+    /// Tells apart the connections to one peer.
+    public let number: Int
+
+    public init(peer: PeerID, number: Int = 0) {
+        self.peer = peer
+        self.number = number
+    }
 }
 
 public enum TransportEvent: Sendable {
-    case connected(PeerID)
-    case disconnected(PeerID)
-    case received(Data, from: PeerID)
+    case connected(ConnectionID)
+    case disconnected(ConnectionID)
+    case received(Data, from: ConnectionID)
     case log(String)
 }
 

@@ -57,4 +57,13 @@ struct SearchAreaTests {
         let invalid = SearchAreaTool.Work(first: 2999, count: .max)
         #expect(throws: ToolError.self) { try SearchAreaTool().process(invalid, input: input()) }
     }
+
+    /// Peers only call `process`, with whatever input they receive.
+    @Test func refusesInvalidInputFromOthers() throws {
+        let work = SearchAreaTool.Work(first: 0, count: 10)
+        for (hours, walkers) in [(Double.infinity, 100), (.nan, 100), (1, Int.max)] {
+            let input = input(walkers: walkers, hours: hours)
+            #expect(throws: ToolError.self) { try SearchAreaTool().process(work, input: input) }
+        }
+    }
 }

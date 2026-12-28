@@ -130,7 +130,9 @@ struct DocumentsView: View {
             for (index, photo) in photos.enumerated() {
                 let file = folder.appending(path: "Photo \(index + 1)")
                 // An empty file is reported as unreadable, next to the photos that worked.
-                try (await photo.loadTransferable(type: Data.self) ?? Data()).write(to: file)
+                let data = try? await photo.loadTransferable(type: Data.self)
+                try Task.checkCancellation()
+                try (data ?? Data()).write(to: file)
                 documents.append(DocumentScanTool.Document(file: file))
             }
             return try await model.scan(documents, progress)

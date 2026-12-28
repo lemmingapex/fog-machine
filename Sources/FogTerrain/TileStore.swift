@@ -27,12 +27,17 @@ public actor TileStore {
     public var deletableTiles: [TileID] { Self.tiles(in: directory).sorted() }
 
     private static func tiles(in directory: URL) -> [TileID] {
+        files(in: directory).map(\.tile)
+    }
+
+    /// File names may have more after the tile name, such as `N39W106.SRTMGL1.hgt`.
+    private static func files(in directory: URL) -> [(tile: TileID, url: URL)] {
         let files = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil
         )
-        return (files ?? []).filter { $0.pathExtension == "hgt" }.compactMap {
-            TileID(name: $0.lastPathComponent)
+        return (files ?? []).filter { $0.pathExtension == "hgt" }.compactMap { url in
+            TileID(name: url.lastPathComponent).map { ($0, url) }
         }
     }
 
@@ -71,7 +76,9 @@ public actor TileStore {
     }
 
     public func delete(_ tile: TileID) throws {
-        try FileManager.default.removeItem(at: directory.appending(path: "\(tile).hgt"))
+        for file in Self.files(in: directory) where file.tile == tile {
+            try FileManager.default.removeItem(at: file.url)
+        }
     }
 
     private func save(_ data: Data, as tile: TileID) throws {
@@ -82,9 +89,12 @@ public actor TileStore {
     }
 
     private func locate(_ tile: TileID) -> URL? {
-        ([directory] + bundled)
-            .map { $0.appending(path: "\(tile).hgt") }
-            .first { FileManager.default.fileExists(atPath: $0.path) }
+        for directory in [directory] + bundled {
+            let exact = directory.appending(path: "\(tile).hgt")
+            if FileManager.default.fileExists(atPath: exact.path) { return exact }
+            if let match = Self.files(in: directory).first(where: { $0.tile == tile }) { return match.url }
+        }
+        return nil
     }
 
     // MARK: Reading elevations

@@ -133,6 +133,20 @@ final class TileStoreTests {
         #expect(Set(unchanged.elevations) == [-2000, 50])
     }
 
+    @Test func acceptsLongerFileNames() async throws {
+        try write("N39W105")
+        try FileManager.default.moveItem(
+            at: directory.appending(path: "N39W105.hgt"),
+            to: directory.appending(path: "N39W105.SRTMGL1.hgt")
+        )
+        let store = TileStore(directory: directory)
+        #expect(await store.tiles.map(\.description) == ["N39W105"])
+        let bounds = try #require(GeoBounds(south: 39.4, west: -104.6, north: 39.5, east: -104.5))
+        check(try await store.elevations(in: bounds))
+        try await store.delete(try #require(TileID(name: "N39W105")))
+        #expect(await store.tiles.isEmpty)
+    }
+
     @Test func reportsMissingTiles() async throws {
         try write("N39W106")
         let store = TileStore(directory: directory)

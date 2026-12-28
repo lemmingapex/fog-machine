@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Security
+import Synchronization
 
 /// Connects nodes over the local network.
 ///
@@ -70,6 +71,7 @@ public actor NetworkTransport: Transport {
 
     /// The connection in use for each peer.
     private var links: [PeerID: Link] = [:]
+    private var connectionCount = 0
     /// Everything that is currently connecting or connected.
     private var tasks: [UUID: Task<Void, Never>] = [:]
     /// Peers that Bonjour currently sees and that this node is responsible for connecting to.
@@ -86,7 +88,7 @@ public actor NetworkTransport: Transport {
     public func start() async throws {
         guard listener == nil, !isStopped else { return }
         try await listen(on: configuration.port)
-        if configuration.discoversPeers { browse() }
+        if configuration.discoversPeers { spawn { await $0.browse() } }
         for address in configuration.addresses {
             spawn { await $0.keepConnected(to: address) }
         }
@@ -97,19 +99,25 @@ public actor NetworkTransport: Transport {
         listener?.cancel()
         browser?.cancel()
         for task in tasks.values { task.cancel() }
-        for peer in links.keys { drop(peer) }
+        for link in links.values { drop(link) }
     }
 
-    public func send(_ message: Data, to peer: PeerID) async throws {
-        guard let link = links[peer] else { throw TransportError.notConnected(peer) }
+    public func send(_ message: Data, over connection: ConnectionID) async throws {
+        guard let link = links[connection.peer], link.id == connection else {
+            throw TransportError.notConnected(connection.peer)
+        }
         try await link.send(message)
     }
 
-    public func disconnect(_ peer: PeerID) async { drop(peer) }
+    public func disconnect(_ connection: ConnectionID) async {
+        if let link = links[connection.peer], link.id == connection { drop(link) }
+    }
 
     // MARK: Listening
 
+    /// Returns once the listener works, or is waiting for a network. In that case it starts working later by itself.
     private func listen(on port: UInt16?) async throws {
+        guard !isStopped, !Task.isCancelled else { throw CancellationError() }
         let listener = try NWListener(
             using: parameters(),
             on: port.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any
@@ -133,24 +141,36 @@ public actor NetworkTransport: Transport {
             switch state {
             case .ready:
                 self.port = listener.port?.rawValue
-                spawn { await $0.watch(states) }
+                spawn { await $0.watch(listener, states) }
+                return
+            case .waiting(let error):
+                log("Waiting for a network: \(error)")
+                spawn { await $0.watch(listener, states) }
                 return
             case .failed(let error): throw error
             case .cancelled: throw TransportError.connectionClosed
             default: continue
             }
         }
+        // The task was cancelled.
+        listener.cancel()
+        throw CancellationError()
     }
 
     /// Listeners can fail later on, for example when the network changes. Replaces them when that happens.
-    private func watch(_ states: AsyncStream<NWListener.State>) async {
+    private func watch(_ listener: NWListener, _ states: AsyncStream<NWListener.State>) async {
         for await state in states {
-            guard case .failed(let error) = state else { continue }
-            log("Stopped listening, trying again: \(error)")
-            while !isStopped {
-                try? await Task.sleep(for: .seconds(1))
-                // Reuse the port, so that peers with a fixed address can reconnect.
-                if (try? await listen(on: port)) != nil { return }
+            switch state {
+            case .ready: port = listener.port?.rawValue ?? port
+            case .failed(let error):
+                log("Stopped listening, trying again: \(error)")
+                while !isStopped, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    // Reuse the port, so that peers with a fixed address can reconnect.
+                    if (try? await listen(on: port)) != nil { return }
+                }
+                return
+            default: continue
             }
         }
     }
@@ -162,25 +182,43 @@ public actor NetworkTransport: Transport {
 
     // MARK: Discovery
 
-    private func browse() {
+    private enum BrowserUpdate: Sendable {
+        case results(Set<NWBrowser.Result>)
+        case state(NWBrowser.State)
+    }
+
+    /// Looks for peers until this transport is stopped.
+    private func browse() async {
+        var delay = Backoff()
+        while !isStopped, !Task.isCancelled {
+            // One stream for everything, because separate tasks could overtake each other.
+            let (updates, continuation) = AsyncStream<BrowserUpdate>.makeStream()
+            let browser = makeBrowser()
+            browser.browseResultsChangedHandler = { results, _ in continuation.yield(.results(results)) }
+            browser.stateUpdateHandler = { continuation.yield(.state($0)) }
+            self.browser = browser
+            browser.start(queue: queue)
+            // A browser that failed never recovers, so leave the loop and create a new one.
+            updating: for await update in updates {
+                switch update {
+                case .results(let results): found(results)
+                case .state(.ready): delay = Backoff()
+                case .state(.waiting(let error)): browsingFailed(error)
+                case .state(.failed(let error)):
+                    browsingFailed(error)
+                    break updating
+                case .state: continue
+                }
+            }
+            browser.cancel()
+            try? await Task.sleep(for: delay.next())
+        }
+    }
+
+    private func makeBrowser() -> NWBrowser {
         let parameters = NWParameters()
         parameters.includePeerToPeer = configuration.usesPeerToPeerWiFi
-        let browser = NWBrowser(
-            for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil),
-            using: parameters
-        )
-        browser.browseResultsChangedHandler = { [weak self] results, _ in
-            Task { [weak self] in await self?.found(results) }
-        }
-        browser.stateUpdateHandler = { [weak self] state in
-            switch state {
-            case .failed(let error), .waiting(let error):
-                Task { [weak self] in await self?.browsingFailed(error) }
-            default: break
-            }
-        }
-        self.browser = browser
-        browser.start(queue: queue)
+        return NWBrowser(for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil), using: parameters)
     }
 
     private func browsingFailed(_ error: NWError) {
@@ -282,21 +320,21 @@ public actor NetworkTransport: Transport {
             if !Task.isCancelled { log("No connection with \(connection.endpoint): \(Self.describe(error))") }
             return nil
         }
-        guard peer != localID, adopt(link, for: peer) else { return peer }
+        guard peer != localID, let id = adopt(link, for: peer) else { return peer }
 
         do {
             while true {
                 let message = try await link.receive(&decoder)
                 // Another connection to the same peer may have taken over in the meantime.
                 guard links[peer] === link else { break }
-                continuation.yield(.received(message, from: peer))
+                continuation.yield(.received(message, from: id))
             }
         } catch {
             if case TransportError.messageTooLarge = error {
                 log("Closing connection to \(peer.short): \(error)")
             }
         }
-        if links[peer] === link { drop(peer) }
+        drop(link)
         return peer
     }
 
@@ -304,22 +342,26 @@ public actor NetworkTransport: Transport {
     ///
     /// Two nodes can end up connecting to each other at the same time. Both must keep the same connection, so the
     /// one that was dialed by the node with the lower identifier wins.
-    private func adopt(_ link: Link, for peer: PeerID) -> Bool {
-        guard !isStopped, !Task.isCancelled else { return false }
+    private func adopt(_ link: Link, for peer: PeerID) -> ConnectionID? {
+        guard !isStopped, !Task.isCancelled else { return nil }
         if let current = links[peer] {
             let preferred = localID < peer
-            if current.dialedByUs != link.dialedByUs, current.dialedByUs == preferred { return false }
-            drop(peer)
+            if current.dialedByUs != link.dialedByUs, current.dialedByUs == preferred { return nil }
+            drop(current)
         }
+        connectionCount += 1
+        let id = ConnectionID(peer: peer, number: connectionCount)
+        link.id = id
         links[peer] = link
-        continuation.yield(.connected(peer))
-        return true
+        continuation.yield(.connected(id))
+        return id
     }
 
-    private func drop(_ peer: PeerID) {
-        guard let link = links.removeValue(forKey: peer) else { return }
+    private func drop(_ link: Link) {
+        guard let id = link.id, links[id.peer] === link else { return }
+        links[id.peer] = nil
         link.close()
-        continuation.yield(.disconnected(peer))
+        continuation.yield(.disconnected(id))
     }
 
     private func withDeadline<Value>(
@@ -404,6 +446,13 @@ public actor NetworkTransport: Transport {
 
 /// One connection to a peer.
 private final class Link: Sendable {
+    /// Set when the connection is taken into use.
+    var id: ConnectionID? {
+        get { currentID.withLock { $0 } }
+        set { currentID.withLock { $0 = newValue } }
+    }
+    private let currentID = Mutex<ConnectionID?>(nil)
+
     let connection: NWConnection
     let dialedByUs: Bool
     private let maximumMessageSize: Int
