@@ -12,10 +12,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The jobs run one after another. There are few machines with this version of Xcode, and GitHub drops jobs that have
+# waited for one for 15 minutes.
 jobs:
   package:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: swift --version
@@ -25,32 +27,30 @@ jobs:
         run: swift build --build-tests -Xswiftc -warnings-as-errors
       - name: Test
         run: swift test --skip-build -Xswiftc -warnings-as-errors
+      - name: Test with Thread Sanitizer
+        if: ${{ !cancelled() }}
+        run: swift test --sanitize=thread --scratch-path .build/thread-sanitizer
 
-  thread-sanitizer:
+  app-macos:
+    name: app (macOS)
+    needs: package
+    # Also report on the app if the package has problems.
+    if: ${{ !cancelled() }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: swift test --sanitize=thread
-
-  app:
-    runs-on: xcode-27
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS
-            destination: platform=macOS
-            action: build
-          - name: iOS
-            destination: platform=iOS Simulator,name=iPhone 18 Pro
-            action: test
-    name: app (${{ matrix.name }})
-    steps:
-      - uses: actions/checkout@v7
-      # Optimized, because the demos do a lot of computing.
       - run: >
           xcodebuild -project App/FogMachine.xcodeproj -scheme FogMachineApp
-          -destination '${{ matrix.destination }}' SWIFT_OPTIMIZATION_LEVEL=-O
-          CODE_SIGN_IDENTITY=- ${{ matrix.action }}
+          -destination platform=macOS SWIFT_OPTIMIZATION_LEVEL=-O
+          CODE_SIGN_IDENTITY=- build
+
+  app-ios:
+    name: app (iOS)
+    needs: app-macos
+    if: ${{ !cancelled() }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/scripts/ui-tests.sh
