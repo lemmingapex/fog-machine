@@ -158,8 +158,16 @@ final class FogMachineUITests: XCTestCase {
         // Every simulator comes with a few photos.
         let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 30))
-        photo.tap()
-        app.buttons["Add"].firstMatch.tap()
+        // On iOS 26, XCTest thinks that nothing in the photo picker can be tapped, so tap the position instead.
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        photo.coordinate(withNormalizedOffset: center).tap()
+        let addPhoto = app.buttons["Add"].firstMatch
+        let isChosen = expectation(
+            for: NSPredicate(format: "exists == true AND isEnabled == true"),
+            evaluatedWith: addPhoto
+        )
+        wait(for: [isChosen], timeout: 10)
+        addPhoto.coordinate(withNormalizedOffset: center).tap()
         XCTAssertTrue(app.staticTexts["Photo 1"].waitForExistence(timeout: 60))
         keepScreenshot("photos")
     }
