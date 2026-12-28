@@ -65,6 +65,20 @@ struct DocumentScanTests {
         #expect(pages[1].lines == ["Bring a headlamp"])
     }
 
+    /// Another device may be able to read what this one can't.
+    @Test func helpersRefuseUnreadablePages() async throws {
+        let document = Document(name: "text", data: Data("not an image".utf8))
+        let input = DocumentScanTool.Input(documents: [document])
+        let received = try PropertyListDecoder().decode(
+            DocumentScanTool.Input.self,
+            from: try PropertyListEncoder().encode(input)
+        )
+        await #expect(throws: ToolError.self) {
+            try await DocumentScanTool().process(document, input: received)
+        }
+        #expect(try await DocumentScanTool().process(document, input: input).problem != nil)
+    }
+
     /// Names are used as file names, so they must not come from another device.
     @Test func ignoresNamesFromOtherDevices() throws {
         let input = DocumentScanTool.Input(documents: [Document(name: "page", data: Data())])

@@ -16,7 +16,7 @@ struct NetworkTransportTests {
         code: GroupCode,
         connectingTo ports: [UInt16] = [],
         port: UInt16? = nil,
-        tool: SumTool = SumTool(delay: .milliseconds(3)),
+        tool: any FogTool = SumTool(delay: .milliseconds(3)),
         maximumMessageSize: Int = 64 << 20
     ) async throws -> (node: FogNode, port: UInt16) {
         var configuration = NetworkTransport.Configuration(groupCode: code)
@@ -93,6 +93,57 @@ struct NetworkTransportTests {
         #expect(result.statistics.contributions.count == 2)
     }
 
+    @Test func bothSidesPreferTheSameConnection() {
+        let first = ConnectionRank(isOpenedByLowerID: true, dial: 1)
+        let second = ConnectionRank(isOpenedByLowerID: true, dial: 2)
+        let other = ConnectionRank(isOpenedByLowerID: false, dial: 9)
+        // Whatever the order in which they became ready.
+        for connections in [[first, second, other], [second, other, first], [other, second, first]] {
+            #expect(connections.max() == second)
+        }
+        #expect(!(first < first))
+    }
+
+    /// Happens when a device is found with Bonjour and also given by its address.
+    @Test func keepsOneConnectionWhenOneSideConnectsTwice() async throws {
+        // Which connection is ready first, and which node has the lower identifier, differs each time.
+        for _ in 0..<5 {
+            let code = GroupCode()
+            let a = try await startNode("a", code: code)
+            let b = try await startNode("b", code: code, connectingTo: Array(repeating: a.port, count: 8))
+            // Wait for all connections, and check that the survivor stays.
+            try await Task.sleep(for: .milliseconds(300))
+            let events = await b.node.events()
+            try await eventually("connected") {
+                let peers = await (a.node.peers.count, b.node.peers.count)
+                return peers == (1, 1)
+            }
+            let result = try await a.node.run(SumTool(delay: .milliseconds(3)), input: 2000)
+            #expect(result.output == SumTool.expected(2000))
+            #expect(result.statistics.contributions.count == 2)
+            await b.node.stop()
+            for await event in events {
+                if case .log(let text) = event { Issue.record("Unexpected: \(text)") }
+            }
+            await a.node.stop()
+        }
+    }
+
+    @Test func nothingContinuesWhenStoppedWhileStarting() async throws {
+        for delay in 0..<10 {
+            var configuration = NetworkTransport.Configuration(groupCode: GroupCode())
+            configuration.usesPeerToPeerWiFi = false
+            // Nobody answers there, so it would try again and again.
+            configuration.addresses = [.init(host: "127.0.0.1", port: 9)]
+            let transport = NetworkTransport(configuration)
+            let start = Task { try await transport.start() }
+            try await Task.sleep(for: .microseconds(delay * 200))
+            await transport.stop()
+            _ = await start.result
+            try await eventually("everything ended") { await !transport.isActive }
+        }
+    }
+
     @Test func reconnectsWhenAPeerReturns() async throws {
         let code = GroupCode()
         let a = try await startNode("a", code: code)
@@ -118,6 +169,29 @@ struct NetworkTransportTests {
         #expect(output == 3 * limit)
         for await event in events {
             if case .log(let text) = event, text.contains("messageTooLarge") { break }
+        }
+        #expect(await a.node.peers.count == 1, "the connection itself is still good")
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [(work: 3000, result: 10), (work: 10, result: 3000)])
+    func otherDevicesTakeOverPiecesThatAreTooLargeToSend(size: (work: Int, result: Int)) async throws {
+        let code = GroupCode()
+        let tool = PayloadTool(workSize: size.work, resultSize: size.result)
+        let a = try await startNode("a", code: code, tool: tool, maximumMessageSize: 2000)
+        _ = try await startNode(
+            "b",
+            code: code,
+            connectingTo: [a.port],
+            tool: tool,
+            maximumMessageSize: 2000
+        )
+        try await eventually("connected") { await a.node.peers.count == 1 }
+        let events = await a.node.events()
+        let result = try await a.node.run(tool, input: 12)
+        #expect(result.output == 12 * size.result)
+        #expect(result.statistics.contributions.count == 1)
+        for await event in events {
+            if case .log(let text) = event, text.contains("could not process piece") { break }
         }
         #expect(await a.node.peers.count == 1, "the connection itself is still good")
     }
@@ -151,4 +225,20 @@ private struct CountTool: FogTool {
         return work
     }
     func merge(_ partials: [Int], input: Data) -> Int { partials.reduce(0, +) }
+}
+
+/// Pieces and results have a given size.
+private struct PayloadTool: FogTool {
+    static let id = ToolID("test.payload")
+    let workSize: Int
+    let resultSize: Int
+
+    func split(_ input: Int, into pieces: Int) -> [Data] {
+        Array(repeating: Data(repeating: 1, count: workSize), count: input)
+    }
+    func process(_ work: Data, input: Int) async throws -> Data {
+        try await Task.sleep(for: .milliseconds(10))
+        return Data(repeating: 2, count: resultSize)
+    }
+    func merge(_ partials: [Data], input: Int) -> Int { partials.reduce(0) { $0 + $1.count } }
 }

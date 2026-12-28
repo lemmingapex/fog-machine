@@ -59,6 +59,15 @@ final class FogMachineUITests: XCTestCase {
     }
 
     @MainActor
+    private func search(_ text: String) {
+        let field = app.searchFields.firstMatch
+        // Where there is little space, the field hides behind a button.
+        if !field.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
+        field.tap()
+        field.typeText(text)
+    }
+
+    @MainActor
     func testPlansSites() {
         open("Plan Sites")
         app.buttons["start"].tap()
@@ -66,10 +75,15 @@ final class FogMachineUITests: XCTestCase {
         assertMapShowsPicture { r, g, _ in g - r > 60 }
         keepScreenshot("plan")
 
-        // Looking at a marker keeps the plan, but choosing another place removes it.
+        // Zooming in or looking at a marker keeps the plan, but choosing another place removes it.
         let marker = app.descendants(matching: .any).matching(
             NSPredicate(format: "label BEGINSWITH 'Site 1,'")
         )
+        let position = marker.firstMatch.frame
+        app.maps.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).doubleTap()
+        sleep(2)
+        XCTAssertTrue(app.staticTexts["coverage"].exists)
+        XCTAssertNotEqual(marker.firstMatch.frame, position, "The map did not zoom in")
         marker.firstMatch.tap()
         sleep(1)
         XCTAssertTrue(app.staticTexts["coverage"].exists)
@@ -104,13 +118,50 @@ final class FogMachineUITests: XCTestCase {
         let page = app.staticTexts["Trail Inspection"].firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 90))
         keepScreenshot("documents")
-        let search = app.searchFields.firstMatch
-        // Where there is little space, the field hides behind a button.
-        if !search.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
-        search.tap()
-        search.typeText("repeater")
+        search("repeater")
         XCTAssertTrue(app.staticTexts["Radio Check"].waitForExistence(timeout: 10))
         XCTAssertFalse(page.exists)
+    }
+
+    @MainActor
+    func testAddsPagesToThoseAlreadyThere() {
+        open("Documents")
+        app.buttons["Use Sample Pages"].firstMatch.tap()
+        let pages = app.staticTexts.matching(identifier: "Trail Inspection")
+        XCTAssertTrue(pages.firstMatch.waitForExistence(timeout: 90))
+        let add = app.buttons["Add Pages"].firstMatch
+        add.tap()
+        app.buttons["Use Sample Pages"].firstMatch.tap()
+        // The menu works again once the pages have been read.
+        let isDone = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: add)
+        wait(for: [isDone], timeout: 90)
+        // Not all pages fit on an iPhone, so only look at those that matter. The word isn't in the title, which would
+        // then appear twice for each page.
+        search("fallen")
+        XCTAssertTrue(pages.element(boundBy: 1).waitForExistence(timeout: 10))
+        XCTAssertEqual(pages.count, 2)
+        keepScreenshot("added-pages")
+    }
+
+    @MainActor
+    func testRemovesPagesAndChoosesPhotos() {
+        open("Documents")
+        app.buttons["Use Sample Pages"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Trail Inspection"].firstMatch.waitForExistence(timeout: 90))
+        let add = app.buttons["Add Pages"].firstMatch
+        add.tap()
+        app.buttons["Remove All Pages"].tap()
+        XCTAssertTrue(app.staticTexts["Read Pages Together"].waitForExistence(timeout: 5))
+
+        add.tap()
+        app.buttons["Choose Photos…"].firstMatch.tap()
+        // Every simulator comes with a few photos.
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 30))
+        photo.tap()
+        app.buttons["Add"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Photo 1"].waitForExistence(timeout: 60))
+        keepScreenshot("photos")
     }
 
     @MainActor
@@ -133,12 +184,31 @@ final class FogMachineUITests: XCTestCase {
 
     @MainActor
     func testAsksBeforeJoiningWithLink() throws {
+        // Opening a link starts the app again. It must then use the group it remembers instead of the one for tests.
+        app.launchEnvironment = [:]
+        app.launch()
+        open("Group")
+        let leave = app.buttons["Leave Group"]
+        if leave.waitForExistence(timeout: 3) { leave.tap() }
         // Created for this test. The app refuses codes with a wrong checksum.
         app.open(try XCTUnwrap(URL(string: "fogmachine://join?code=Y17CV-B4451-HN278-B7N8V-TMJEA-ZY")))
         let alert = app.alerts["Join this group?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
         alert.buttons["Join"].tap()
-        XCTAssertTrue(app.buttons["Leave Group"].waitForExistence(timeout: 10))
+        XCTAssertTrue(leave.waitForExistence(timeout: 10))
+
+        // Joining another group means losing the code of this one.
+        app.open(try XCTUnwrap(URL(string: "fogmachine://join?code=PYQ4Q-5BWBP-2MV6F-EA4AR-SHVF2-MB")))
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        let warning = NSPredicate(format: "label CONTAINS 'leave its current group'")
+        XCTAssertTrue(alert.staticTexts.matching(warning).firstMatch.exists)
+        keepScreenshot("join-another-group")
+        alert.buttons["Join"].tap()
+
+        // There is nothing to ask if this device is already a member.
+        app.open(try XCTUnwrap(URL(string: "fogmachine://join?code=PYQ4Q-5BWBP-2MV6F-EA4AR-SHVF2-MB")))
+        XCTAssertTrue(leave.waitForExistence(timeout: 10))
+        XCTAssertFalse(alert.exists)
     }
 
     @MainActor

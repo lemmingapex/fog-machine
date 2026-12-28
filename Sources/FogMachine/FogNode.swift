@@ -32,6 +32,8 @@ public actor FogNode {
     private struct Outgoing: Sendable {
         /// The local job this message belongs to. If it can't be encoded, the job fails.
         var job: JobID?
+        /// The piece this message hands out or returns. If it is too large to send, someone else has to do it.
+        var piece: (job: JobID, number: Int)?
         let message: @Sendable () async throws -> Message
     }
 
@@ -237,7 +239,7 @@ public actor FogNode {
                     )
                 }
                 enqueue(
-                    Outgoing(job: job.id) { [id = job.id, encode = job.encodeWork] in
+                    Outgoing(job: job.id, piece: (job.id, piece)) { [id = job.id, encode = job.encodeWork] in
                         .work(job: id, piece: piece, payload: try encode(piece))
                     },
                     to: peer
@@ -364,8 +366,7 @@ public actor FogNode {
                 do {
                     try await transport.send(data, over: connection)
                 } catch let error as TransportError where error.isTooLarge {
-                    // The connection is fine. The affected pieces will be processed elsewhere.
-                    await self?.emit(.log("Skipped a message to \(peer.short): \(error)"))
+                    await self?.skipped(outgoing, over: connection, error)
                 } catch {
                     if Task.isCancelled { return }
                     await self?.sendFailed(over: connection, error)
@@ -374,6 +375,21 @@ public actor FogNode {
         }
         connections[peer] = Peer(id: connection, info: nil, outbox: outbox, sender: sender)
         send(.hello(info), to: peer)
+    }
+
+    /// A message was too large to send. The connection is still fine, so only the affected piece moves elsewhere.
+    ///
+    /// Nothing more is needed if it was the input of a job, because the peer refuses pieces of a job it doesn't know.
+    private func skipped(_ outgoing: Outgoing, over connection: ConnectionID, _ error: any Error) {
+        let peer = connection.peer
+        guard connections[peer]?.id == connection else { return }
+        emit(.log("Skipped a message to \(peer.short): \(error)"))
+        guard let piece = outgoing.piece else { return }
+        if outgoing.job != nil {
+            finishedRemotely(piece.number, ofJob: piece.job, by: peer, .failure(error), seconds: 0)
+        } else {
+            send(.failure(job: piece.job, piece: piece.number, reason: "the result is too large"), to: peer)
+        }
     }
 
     /// The peer won't get that message, so it can no longer be relied on.
@@ -484,7 +500,7 @@ public actor FogNode {
     private func finishedForPeer(_ key: HostedJob.Key, piece: Int, reply: Message) {
         // Nobody is waiting for the reply if the job ended or the peer left.
         guard hostedJobs[key]?.tasks.removeValue(forKey: piece) != nil else { return }
-        send(reply, to: key.peer)
+        enqueue(Outgoing(piece: (key.job, piece)) { reply }, to: key.peer)
     }
 }
 

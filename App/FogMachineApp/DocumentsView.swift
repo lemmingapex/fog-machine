@@ -9,6 +9,7 @@ struct DocumentsView: View {
     @Environment(AppModel.self) private var model
     @State private var runner = JobRunner<[ScannedPage]>()
     @State private var isImporting = false
+    @State private var isChoosingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var query = ""
 
@@ -20,7 +21,17 @@ struct DocumentsView: View {
             .navigationTitle("Documents")
             .toolbar {
                 ToolbarItem {
-                    Menu("Add Pages", systemImage: "plus") { sources }.disabled(runner.isRunning)
+                    Menu("Add Pages", systemImage: "plus") {
+                        sources
+                        if runner.result != nil {
+                            Divider()
+                            Button("Remove All Pages", systemImage: "trash", role: .destructive) {
+                                runner.clear()
+                                query = ""
+                            }
+                        }
+                    }
+                    .disabled(runner.isRunning)
                 }
                 if let pages = runner.result, !runner.isRunning {
                     ToolbarItem { ShareLink(item: Self.text(of: pages)) }
@@ -34,6 +45,7 @@ struct DocumentsView: View {
             case .failure(let error): runner.problem = error.localizedDescription
             }
         }
+        .photosPicker(isPresented: $isChoosingPhotos, selection: $photos, matching: .images)
         .onChange(of: photos) {
             guard !photos.isEmpty else { return }
             scan(photos)
@@ -47,7 +59,8 @@ struct DocumentsView: View {
 
     @ViewBuilder private var sources: some View {
         Button("Choose Files…", systemImage: "folder") { isImporting = true }
-        PhotosPicker(selection: $photos, matching: .images) { Label("Choose Photos…", systemImage: "photo") }
+        // Not a PhotosPicker, because that doesn't work in a menu.
+        Button("Choose Photos…", systemImage: "photo") { isChoosingPhotos = true }
         Button("Use Sample Pages", systemImage: "doc.on.doc", action: scanSamples)
     }
 
@@ -108,8 +121,22 @@ struct DocumentsView: View {
 
     // MARK: Scanning
 
+    /// Puts new pages after the ones that are already there.
+    private func addPages(
+        _ scan:
+            @escaping (@escaping @Sendable (JobProgress) -> Void) async throws -> (
+                [ScannedPage], JobStatistics
+            )
+    ) {
+        let earlier = runner.result ?? []
+        runner.start { progress in
+            let (pages, statistics) = try await scan(progress)
+            return (earlier + pages, statistics)
+        }
+    }
+
     private func scan(_ files: [URL]) {
-        runner.start { [model] progress in
+        addPages { [model] progress in
             // Files chosen by a person can only be read while access is active, also from other threads.
             let accessible = files.filter { $0.startAccessingSecurityScopedResource() }
             defer { for file in accessible { file.stopAccessingSecurityScopedResource() } }
@@ -118,7 +145,9 @@ struct DocumentsView: View {
     }
 
     private func scan(_ photos: [PhotosPickerItem]) {
-        runner.start { [model] progress in
+        // Photos have no names, so continue counting.
+        let earlier = runner.result?.count { $0.name.hasPrefix("Photo ") } ?? 0
+        addPages { [model] progress in
             // Photos are copied to files first, because a whole selection may not fit in memory.
             let folder = URL.temporaryDirectory.appending(
                 path: UUID().uuidString,
@@ -128,7 +157,7 @@ struct DocumentsView: View {
             defer { try? FileManager.default.removeItem(at: folder) }
             var documents: [DocumentScanTool.Document] = []
             for (index, photo) in photos.enumerated() {
-                let file = folder.appending(path: "Photo \(index + 1)")
+                let file = folder.appending(path: "Photo \(earlier + index + 1)")
                 // An empty file is reported as unreadable, next to the photos that worked.
                 let data = try? await photo.loadTransferable(type: Data.self)
                 try Task.checkCancellation()
@@ -140,7 +169,7 @@ struct DocumentsView: View {
     }
 
     private func scanSamples() {
-        runner.start { [model] progress in try await model.scan(await SamplePages.make(), progress) }
+        addPages { [model] progress in try await model.scan(await SamplePages.make(), progress) }
     }
 }
 

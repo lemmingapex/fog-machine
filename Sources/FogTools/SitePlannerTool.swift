@@ -216,10 +216,13 @@ extension SitePlan {
 
 public enum ToolError: Error, Equatable, Sendable, LocalizedError {
     case invalidInput(String)
+    /// A page that can't be read on this device.
+    case unreadablePage(String)
 
     public var errorDescription: String? {
         switch self {
         case .invalidInput(let reason): "Invalid input: \(reason)."
+        case .unreadablePage(let reason): "Unreadable page: \(reason)"
         }
     }
 }

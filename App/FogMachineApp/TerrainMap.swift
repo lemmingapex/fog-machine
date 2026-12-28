@@ -47,11 +47,14 @@ struct TerrainMap {
             map.showsScale = true
             let tap = TapRecognizer(target: self, action: #selector(tapped))
             #if os(iOS)
-                // Let a double tap zoom in without also moving the area.
-                for case let doubleTap as UITapGestureRecognizer in map.gestureRecognizers ?? []
-                where doubleTap.numberOfTapsRequired == 2 {
-                    tap.require(toFail: doubleTap)
-                }
+                // Let a double tap zoom in without also moving the area. MapKit's own recognizer is out of reach, so
+                // this one does nothing but keep the single tap waiting.
+                let doubleTap = UITapGestureRecognizer()
+                doubleTap.numberOfTapsRequired = 2
+                doubleTap.cancelsTouchesInView = false
+                doubleTap.delegate = self
+                map.addGestureRecognizer(doubleTap)
+                tap.require(toFail: doubleTap)
             #endif
             map.addGestureRecognizer(tap)
             return map
@@ -199,6 +202,15 @@ final class MapView: MKMapView {
         }
     #endif
 }
+
+#if os(iOS)
+    extension TerrainMap.Coordinator: UIGestureRecognizerDelegate {
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
+    }
+#endif
 
 #if os(macOS)
     typealias TapRecognizer = NSClickGestureRecognizer

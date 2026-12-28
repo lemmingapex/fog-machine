@@ -45,7 +45,13 @@ struct ContentView: View {
             }
         }
         .onOpenURL { url in
-            if let code = Invitation.code(in: url) { invitation = Invitation(code: code) }
+            guard let code = Invitation.code(in: url) else { return }
+            if code == model.groupCode {
+                invitation = nil
+                tab = .group
+            } else {
+                invitation = Invitation(code: code)
+            }
         }
         // Any website or QR code can open such a link, so always ask.
         .alert("Join this group?", isPresented: Binding(presenting: $invitation), presenting: invitation) {
@@ -56,7 +62,13 @@ struct ContentView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("You will share work with everyone in it. Only join groups of people you trust.")
+            if model.groupCode == nil {
+                Text("You will share work with everyone in it. Only join groups of people you trust.")
+            } else {
+                Text(
+                    "This device will leave its current group and forget that group's code. You will share work with everyone in the new group. Only join groups of people you trust."
+                )
+            }
         }
     }
 }

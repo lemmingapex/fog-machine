@@ -28,6 +28,7 @@ The device that started the job works on it too. A job finishes even if all othe
 |---|---|
 | A device leaves | Its pieces go to others |
 | A device can't process a piece | The piece goes to someone else, and not to that device again |
+| A piece or its result is too large to send | The same. The connection stays open |
 | A device is slow | When no new pieces are left, idle devices repeat pieces that take more than twice as long as average. The first result counts. |
 | The tool fails on the device that started the job | The job fails with that error |
 | The job is cancelled | All devices stop working on it |
@@ -54,7 +55,8 @@ A node processes as many pieces at once as it has cores, for all jobs together. 
 - **Discovery.** Devices advertise the Bonjour service `_fogmachine._tcp`. Its name is a random identifier that is new
   each time, and its TXT record has a tag derived from the group code. Devices ignore other groups.
 - **Connection.** The device with the lower identifier connects to the other. If two connections come up anyway, for
-  example because of a direct address, both sides keep the one that the lower identifier opened.
+  example because of a direct address, both sides keep the one that the lower identifier opened, or the latest of
+  several from the same device.
 - **Encryption.** TLS 1.2 with a pre-shared key and ephemeral keys. Apple recommends certificates for new protocols
   ([TN3213](https://developer.apple.com/documentation/technotes/tn3213-moving-from-multipeer-connectivity-to-network-framework)).
   A shared code suits groups that form on the spot better, because there is nobody to issue certificates. The choice

@@ -56,8 +56,7 @@ public struct DocumentScanTool: FogTool {
 
     public func process(_ work: Document, input: Input) async throws -> ScannedPage {
         guard let image = work.loadImage() else {
-            // One unreadable file shouldn't stop the others.
-            return ScannedPage(name: work.name, lines: [], confidence: 0, problem: "Not a readable image")
+            return try unreadable(work, because: "Not a readable image", input: input)
         }
         var request = RecognizeTextRequest()
         request.recognitionLevel = .accurate
@@ -73,11 +72,19 @@ public struct DocumentScanTool: FogTool {
         } catch {
             try Task.checkCancellation()
             // For example, Vision refuses images that are only a few pixels wide.
-            return ScannedPage(name: work.name, lines: [], confidence: 0, problem: error.localizedDescription)
+            return try unreadable(work, because: error.localizedDescription, input: input)
         }
         let lines = observations.compactMap { $0.topCandidates(1).first }
         let confidence = lines.reduce(0) { $0 + Double($1.confidence) } / Double(max(1, lines.count))
         return ScannedPage(name: work.name, lines: lines.map(\.string), confidence: confidence, problem: nil)
+    }
+
+    /// One unreadable page shouldn't stop the others, so it becomes part of the result. But only the device that
+    /// started the job decides that. Others may lack support for the format or the language, so they refuse the page.
+    private func unreadable(_ work: Document, because problem: String, input: Input) throws -> ScannedPage {
+        // Documents aren't sent along with the input, so only that device has them.
+        guard !input.documents.isEmpty else { throw ToolError.unreadablePage(problem) }
+        return ScannedPage(name: work.name, lines: [], confidence: 0, problem: problem)
     }
 
     public func merge(_ partials: [ScannedPage], input: Input) throws -> [ScannedPage] {

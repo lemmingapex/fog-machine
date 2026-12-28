@@ -72,6 +72,8 @@ public actor NetworkTransport: Transport {
     /// The connection in use for each peer.
     private var links: [PeerID: Link] = [:]
     private var connectionCount = 0
+    /// How many connections this node has opened itself.
+    private var dialCount = 0
     /// Everything that is currently connecting or connected.
     private var tasks: [UUID: Task<Void, Never>] = [:]
     /// Peers that Bonjour currently sees and that this node is responsible for connecting to.
@@ -88,6 +90,8 @@ public actor NetworkTransport: Transport {
     public func start() async throws {
         guard listener == nil, !isStopped else { return }
         try await listen(on: configuration.port)
+        // It may have been stopped in the meantime.
+        guard !isStopped else { throw CancellationError() }
         if configuration.discoversPeers { spawn { await $0.browse() } }
         for address in configuration.addresses {
             spawn { await $0.keepConnected(to: address) }
@@ -250,7 +254,7 @@ public actor NetworkTransport: Transport {
 
     private func keepConnected(to peer: PeerID, at endpoint: NWEndpoint) async {
         var delay = Backoff()
-        while visiblePeers.contains(peer), !Task.isCancelled {
+        while visiblePeers.contains(peer), !isStopped, !Task.isCancelled {
             if links[peer] == nil {
                 let connection = NWConnection(to: endpoint, using: parameters())
                 if await serve(connection, dialedByUs: true) != nil { delay = Backoff() }
@@ -264,7 +268,7 @@ public actor NetworkTransport: Transport {
         guard let port = NWEndpoint.Port(rawValue: address.port) else { return }
         var delay = Backoff()
         var lastPeer: PeerID?
-        while !Task.isCancelled {
+        while !isStopped, !Task.isCancelled {
             if lastPeer.flatMap({ links[$0] }) == nil {
                 let connection = NWConnection(host: .init(address.host), port: port, using: parameters())
                 if let peer = await serve(connection, dialedByUs: true) {
@@ -291,12 +295,16 @@ public actor NetworkTransport: Transport {
         static let currentVersion = 1
         let version: Int
         let peer: PeerID
+        /// Counts the connections that the sender has opened. Zero if the other side opened this one.
+        let dial: Int
     }
 
     /// Looks after a connection until it closes.
     ///
     /// - Returns: The peer on the other side, or `nil` if the connection could not be established.
     private func serve(_ connection: NWConnection, dialedByUs: Bool) async -> PeerID? {
+        if dialedByUs { dialCount += 1 }
+        let dial = dialedByUs ? dialCount : 0
         let link = Link(
             connection: connection,
             dialedByUs: dialedByUs,
@@ -304,22 +312,24 @@ public actor NetworkTransport: Transport {
         )
         defer { link.close() }
         var decoder = FrameDecoder(maximumFrameSize: configuration.maximumMessageSize)
-        let peer: PeerID
+        let reply: Handshake
         do {
-            peer = try await withDeadline(seconds: 10, closing: link) {
+            reply = try await withDeadline(seconds: 10, closing: link) {
                 try await link.open(on: queue)
-                let handshake = Handshake(version: Handshake.currentVersion, peer: localID)
+                let handshake = Handshake(version: Handshake.currentVersion, peer: localID, dial: dial)
                 try await link.send(try WireCoder.encode(handshake))
                 let reply = try WireCoder.decode(Handshake.self, from: try await link.receive(&decoder))
                 guard reply.version == Handshake.currentVersion else {
                     throw TransportError.handshakeFailed("incompatible version \(reply.version)")
                 }
-                return reply.peer
+                return reply
             }
         } catch {
             if !Task.isCancelled { log("No connection with \(connection.endpoint): \(Self.describe(error))") }
             return nil
         }
+        let peer = reply.peer
+        link.dial = dialedByUs ? dial : reply.dial
         guard peer != localID, let id = adopt(link, for: peer) else { return peer }
 
         do {
@@ -340,13 +350,11 @@ public actor NetworkTransport: Transport {
 
     /// Decides whether to use a new connection.
     ///
-    /// Two nodes can end up connecting to each other at the same time. Both must keep the same connection, so the
-    /// one that was dialed by the node with the lower identifier wins.
+    /// Two nodes can end up with several connections. See ``ConnectionRank`` for which one they keep.
     private func adopt(_ link: Link, for peer: PeerID) -> ConnectionID? {
         guard !isStopped, !Task.isCancelled else { return nil }
         if let current = links[peer] {
-            let preferred = localID < peer
-            if current.dialedByUs != link.dialedByUs, current.dialedByUs == preferred { return nil }
+            guard rank(of: link, to: peer) > rank(of: current, to: peer) else { return nil }
             drop(current)
         }
         connectionCount += 1
@@ -355,6 +363,10 @@ public actor NetworkTransport: Transport {
         links[peer] = link
         continuation.yield(.connected(id))
         return id
+    }
+
+    private func rank(of link: Link, to peer: PeerID) -> ConnectionRank {
+        ConnectionRank(isOpenedByLowerID: link.dialedByUs == (localID < peer), dial: link.dial)
     }
 
     private func drop(_ link: Link) {
@@ -377,6 +389,9 @@ public actor NetworkTransport: Transport {
         return try await withTaskCancellationHandler(operation: operation) { link.close() }
     }
 
+    /// False once everything has ended after ``stop()``. Lets tests confirm that nothing keeps running.
+    var isActive: Bool { !tasks.isEmpty }
+
     /// How the connection to a peer is protected. Lets tests confirm that encryption is really in effect.
     func security(of peer: PeerID) -> (version: tls_protocol_version_t, suite: UInt16)? {
         guard
@@ -393,6 +408,7 @@ public actor NetworkTransport: Transport {
     // MARK: Helpers
 
     private func spawn(_ operation: @escaping @Sendable (NetworkTransport) async -> Void) {
+        guard !isStopped else { return }
         let id = UUID()
         tasks[id] = Task { [weak self] in
             guard let self else { return }
@@ -436,11 +452,31 @@ public actor NetworkTransport: Transport {
         tcp.keepaliveIdle = 4
         tcp.keepaliveInterval = 2
         tcp.keepaliveCount = 3
+        // Keepalive only works on an idle connection. These apply while data is on its way.
+        tcp.connectionDropTime = 10
+        tcp.persistTimeout = 10
 
         let parameters = NWParameters(tls: tls, tcp: tcp)
         parameters.includePeerToPeer = configuration.usesPeerToPeerWiFi
         parameters.allowLocalEndpointReuse = true
         return parameters
+    }
+}
+
+/// Decides which connection two nodes keep if they have several. The highest rank wins.
+///
+/// That happens when both connect at the same time, or when one finds the other both with Bonjour and by its address.
+/// The two sides may see the connections in a different order, but they must keep the same one. So the rank depends
+/// only on what both sides know.
+struct ConnectionRank: Comparable {
+    /// Whether the node with the lower identifier opened the connection.
+    let isOpenedByLowerID: Bool
+    /// Counts the connections opened by that node. The latest wins, because it may replace one that broke without the
+    /// other side noticing.
+    let dial: Int
+
+    static func < (a: Self, b: Self) -> Bool {
+        a.isOpenedByLowerID == b.isOpenedByLowerID ? a.dial < b.dial : b.isOpenedByLowerID
     }
 }
 
@@ -452,6 +488,13 @@ private final class Link: Sendable {
         set { currentID.withLock { $0 = newValue } }
     }
     private let currentID = Mutex<ConnectionID?>(nil)
+
+    /// Which of the connections opened by the same node this is. Set after the handshake.
+    var dial: Int {
+        get { currentDial.withLock { $0 } }
+        set { currentDial.withLock { $0 = newValue } }
+    }
+    private let currentDial = Mutex(0)
 
     let connection: NWConnection
     let dialedByUs: Bool
