@@ -1,185 +1,146 @@
-# Fog Machine Framework
+# Fog Machine
 
-![viewshed on three phones](Screenshots/overview_1400_1040.png)
+Fog Machine is a Swift package that shares heavy computing work between nearby Apple devices. You describe how to
+cut a job into pieces, how to process one piece, and how to put the results together. Fog Machine finds the other
+devices, hands out the pieces, and copes with devices that are slow or disappear.
 
-Fog Machine is an iOS Swift framework for parallel processing.  Solve hard problems fast with the Fog Machine framework.
+It works over the local network, without servers or an internet connection.
 
-The Fog Machine framework is a research and development effort to harness the computing power of multiple, locally connected iOS devices.  By using a mesh-network of mobile devices, parallel processing techniques allows Fog Machine to analyze data and answer complex questions quickly and efficiently.  Parallel processing over mesh-networks reduces the overall time to solve problems by taking advantage of shared resources (processors, memory, etc.).  The communication relies on a Wi-Fi or Bluetooth chipset and is built on Apple's Multipeer Connectivity framework.
+![Planning radio sites, simulating walks and reading documents on an iPhone, helped by a Mac](docs/images/app.png)
 
-There are two demo apps provided to showcase the Fog Machine framework:  
-  1. The FogStringSearch app is a simple text search that uses the [Knuth–Morris–Pratt](https://en.wikipedia.org/wiki/Knuth%E2%80%93Morris%E2%80%93Pratt_algorithm) string search algorithm to find a search term within a given text.  
-  2. The FogViewshed app calculates the [viewshed](https://en.wikipedia.org/wiki/Viewshed) of a position.  A viewshed is the geographical area that is visible from a location. It includes all surrounding points in line-of-sight with the location and excludes points that are beyond the horizon or obstructed by terrain and other features.  The viewshed app demonstrates the true power and flexibility of the Fog Machine framework.
-    1. The FogViewshed app will also provide a 2D and 3D rendering of the [digital elevation model](https://en.wikipedia.org/wiki/Digital_elevation_model) (DEM) data. The 3D rendering will overlay the last generated DEM or viewshed for the position.
+## Is it for you?
 
-![dem2D on phone](Screenshots/viewshed/dem2D.png)
-![dem3D on phone](Screenshots/viewshed/dem3D.png)
-![viewshed on phone](Screenshots/viewshed/viewshed2D.png)
-![viewshedDem3D gif on phone](Screenshots/viewshed/viewshed3D.png)
+It helps when a job needs **a lot of computing and little data**, and there is a reason to **stay on nearby
+devices**, such as no signal or data that must not leave the group. It doesn't help when
 
+- one device is fast enough already. Most jobs are in this group.
+- the data takes longer to send than to process.
+- you have a good connection and may use a server, which is simpler.
 
-Fog Machine was developed at the National Geospatial-Intelligence Agency (NGA) in collaboration with BIT Systems. The government has "unlimited rights" and is releasing this software to increase the impact of government investments by providing developers with the opportunity to take things in new directions. The software use, modification, and distribution rights are stipulated within the MIT license.
+iOS suspends apps in the background, so every iPhone and iPad has to keep the app open while it helps.
 
-## Installation with CocoaPods
+## Example
 
-[CocoaPods](http://cocoapods.org) is a dependency manager for Objective-C and Swift. You can install CocoaPods with the following command:
-
-```bash
-$ gem install cocoapods
-```
-
-#### Podfile
-
-To integrate Fog Machine into your Xcode project using CocoaPods, specify it in your `Podfile`:
-
-```ruby
-source 'https://github.com/CocoaPods/Specs.git'
-platform :ios, '9.0'
-
-target 'TargetName' do
-pod 'FogMachine', '~> 4.0.4'
-end
-```
-
-Then, run the following command:
-
-```bash
-$ pod install
-```
-
-## Build from source
-
-Pull down the latest source:
-```bash
-$ git clone git@github.com:ngageoint/fog-machine.git
-```
-
-Clean the pod cache and download the dependencies that Fog Machine needs from [CocoaPods](https://cocoapods.org/):   
-
-```bash
-$ pod cache clean --all
-$ pod install
-```
-
-Launch xcode and smile, you're all done:
-```bash
-$ open FogMachine.xcworkspace
-```
-
-## Usage
-
-The Fog Machine framework provides a simple lifecycle for your app to use.  After extending FMTool, you can immediately start running your tasks in parallel.
+This counts prime numbers on every device in the group:
 
 ```swift
-// What do I need help with?  How about saying hello?
-public class HelloWorldTool : FMTool {
-  public override func createWork(node:FMNode, nodeNumber:UInt, numberOfNodes:UInt) -> HelloWorldWork {
-    return HelloWorldWork(nodeNumber: nodeNumber)
-  }
+import FogMachine
 
-  public override func processWork(node:FMNode, fromNode:FMNode, work: FMWork) -> HelloWorldResult {
-    let helloWorldWork:HelloWorldWork = work as! HelloWorldWork
-    print("Hello world, this is node \(helloWorldWork.nodeNumber).")
-    return HelloWorldResult(didSayHello: true)
-  }
+struct PrimeCounter: FogTool {
+    static let id = ToolID("prime-counter")
 
-  public override func mergeResults(node:FMNode, nodeToResult: [FMNode:FMResult]) -> Void {
-    var totalNumberOfHellos:Int = 0
-    for (n, result) in nodeToResult {
-      let helloWorldResult = result as! HelloWorldResult
-      if(helloWorldResult.didSayHello) {
-        totalNumberOfHellos += 1
-      }
+    func split(_ limit: Int, into pieces: Int) -> [Range<Int>] {
+        let size = max(1, limit / pieces)
+        return stride(from: 0, to: limit, by: size).map { $0..<min($0 + size, limit) }
     }
-    print("Said hello \(totalNumberOfHellos) times.  It's a good day. :)")
-  }
+
+    func process(_ range: Range<Int>, input: Int) -> Int {
+        range.count { isPrime($0) }
+    }
+
+    func merge(_ counts: [Int], input: Int) -> Int { counts.reduce(0, +) }
 }
 
+let transport = NetworkTransport(.init(groupCode: code))
+let node = FogNode(name: "My Mac", transport: transport, tools: [PrimeCounter()])
+try await node.start()
 
-// Tell Fog Machine what we need help with
-FogMachine.fogMachineInstance.setTool(HelloWorldTool())
-
-// Look for friends/devices to help me
-FogMachine.fogMachineInstance.startSearchForPeers()
-
-// Run HelloWorldTool on all the nodes in the Fog Machine mesh-network and say hello to everyone!
-FogMachine.fogMachineInstance.execute()
+let result = try await node.run(PrimeCounter(), input: 5_000_000)
+print(result.output)
 ```
 
-## Pros & Cons
+The other devices create and start a node with the same tool and group code, and need nothing else. The complete
+program is in [Examples/HelloFog](Examples/HelloFog/main.swift). Try it with `swift run HelloFog`.
 
-Parallel processing over a mesh-network reduces the overall time to solve problems by taking advantage of shared resources provided by each peer, such as processors and memory.  Some of the pros and cons of using the Fog Machine framework are listed below.
+## Installation
 
-#### Pros
+Requires iOS 18 or macOS 15, and Swift 6. Add the package to your `Package.swift`, or in Xcode with
+**File › Add Package Dependencies**:
 
-* Fog Machine allows your application to easily take advantage of the shared resources like processors, memory, and storage of all the devices in the mesh network; which can considerably increase performance.  The table below shows how increasing the number of devices in the peer network decreases the overall search time for the FogStringSearch app provided.
+```swift
+.package(url: "https://github.com/lemmingapex/fog-machine", from: "5.0.0")
+```
 
-<table>
-  <tr>
-    <th style="text-align:center"># of Devices</th>
-    <th style="text-align:center">FogStringSearch Runtime (seconds)</th>
-  </tr>
-  <tr></tr>
-  <tr>
-    <td>1</td>
-    <td>42.5</td>
-  </tr>
-  <tr>
-    <td>2</td>
-    <td>33.6</td>
-  </tr>
-  <tr>
-    <td>3</td>
-    <td>32.7</td>
-  </tr>
-  <tr>
-    <td>4</td>
-    <td>30.0</td>
-  </tr>
-</table>
+| Library | Contents |
+|---|---|
+| `FogMachine` | The framework: tools, nodes, and the network transport. No dependencies. |
+| `FogTerrain` | Elevation tiles, line of sight, and a walking model |
+| `FogTools` | The three demo tools below |
 
-* The Fog Machine framework uses Apple's [Multipeer Connectivity framework](https://developer.apple.com/library/ios/documentation/MultipeerConnectivity/Reference/MultipeerConnectivityFramework/).  Multipeer Connectivity is supported across all iOS devices, which means great interoperability within the iOS family.  
-* The traffic between peers is encrypted by default with [TDLS](https://en.wikipedia.org/wiki/TDLS) provided by Apple's Multipeer Connectivity framework.  
-* The framework works entirely disconnected.  It does not rely on any backend connection like LTE or Wi-Fi.  
-* If, for whatever reason, a device in the peer network fails to process its piece of work, that piece of work will automatically get reprocessed on the initiating device.  Reprocessing provides transparent flexibility in the network.
-* Although not the primary focus of Fog Machine, the framework allows devices to easily share data within the peer network.
+Apps must also declare two keys in their Info.plist, or iOS and macOS block the local network:
 
-#### Cons
+```xml
+<key>NSLocalNetworkUsageDescription</key>
+<string>Finds other devices to share work with.</string>
+<key>NSBonjourServices</key>
+<array><string>_fogmachine._tcp</string></array>
+```
 
-* The peer network communication relies on Wi-Fi or Bluetooth chipset and may not be reliable enough if your devices are not in close enough proximity to one another.  
-* Introducing a considerably slower device (relative to the other devices) to your network could result in worse performance.  
-    * Example: Consider a peer network with two iPhone 6s and one iPhone 4s.  If each peer device has to process the same number of instructions, then the two iPhone 6s will finish considerably faster than the iPhone 4s. After the two iPhone 6s devices finish they will wait idly for the iPhone 4s to finish processing.  
-    * If using peer devices of varying processing power is a concern, then logic can easily be added to the FMTool's lifecycle to account for the discrepancy.
-* The communication overhead between devices is based on the size of your FMWork and FMResult.  The size of these components are likely small, but in a case where it is necessary to send a very large amount of data between devices, then the increase in communication time could exceed the decrease gained by parallel processing.  If this is the case, you will likely need to re-evaluate your design.
-* A peer network is currently limited to 8 devices.
+## Demos
 
-## Requirements
+- **Plan Sites** finds the best places for a number of radios or lookouts, by computing what can be seen from
+  about a thousand candidates.
+- **Search Area** simulates many thousands of walks from a last known position. It is a demonstration only. It has
+  not been validated, and must not be used to decide where to look for someone.
+- **Documents** turns photos of pages into text you can search, with Apple's on-device text recognition.
 
-Fog Machine requires iOS 9.0+.
+All three run in the app and on the command line. Elevation data for the area around Denver and Boulder, Colorado
+is included. See [Elevation data](docs/elevation-data.md) for other areas.
 
-## Pull Requests
+### App
 
-If you'd like to contribute to this project, please make a pull request. We'll review the pull request and discuss the changes. All pull request contributions to this project will be released under the MIT license.
+Open `App/FogMachine.xcodeproj` and run it on a Mac or in a simulator. To run it on an iPhone or iPad, first
+choose your team and a bundle identifier of your own under **Signing & Capabilities**. Then create a group on the
+**Group** tab, and scan its QR code with the other devices.
 
-Software source code previously released under an open source license and then modified by NGA staff is considered a "joint work" (see 17 USC § 101); it is partially copyrighted, partially public domain, and as a whole is protected by the copyrights of the non-government authors and must be released according to the terms of the original open source license.
+### Command line
 
-## Acknowledgements
+```bash
+swift build -c release
+alias fog=.build/release/fog
 
-Fog Machine makes use of the following open source projects:
-- **Buckets**  
-*https://github.com/mauriciosantos/Buckets-Swift*  
-This product includes software licensed under the MIT License http://opensource.org/licenses/mit-license.php
-- **EZLoadingActivity**  
-*https://github.com/goktugyil/EZLoadingActivity*  
-This product includes software licensed under the MIT License http://opensource.org/licenses/mit-license.php
-- **PeerKit**  
-*https://github.com/jpsim/PeerKit*  
-This product includes software licensed under the MIT License http://opensource.org/licenses/mit-license.php
-- **SwiftEventBus**  
-*https://github.com/cesarferreira/SwiftEventBus*  
-This product includes software licensed under the MIT License http://opensource.org/licenses/mit-license.php
-- **Toast-Swift**  
-*https://github.com/scalessec/Toast-Swift*  
-This product includes software licensed under the MIT License http://opensource.org/licenses/mit-license.php
-- **ZipArchive**  
-*https://github.com/ZipArchive/ZipArchive*  
-This product includes software licensed under the MIT License http://opensource.org/licenses/mit-license.php
+export FOG_GROUP=$(fog group new)   # use the same code on every Mac
+fog worker                          # on every Mac that should help
+
+# In another terminal, or on another Mac
+fog plan --center 39.8,-105.3 --radius 8 --tiles SampleData --output plan.png
+fog scan ~/Pictures/Receipts --find "total"
+```
+
+Without `FOG_GROUP`, everything runs on one Mac. `fog help` lists all commands.
+
+![Coverage of three sites, drawn by fog plan](docs/images/plan.png)
+
+## How much faster is it?
+
+These are medians of three runs of `fog bench` on one Mac with an M4 Max. Four processes, each limited to three
+pieces at a time, played the part of four devices, and communicated over encrypted connections.
+
+| Job | One process | Four processes | Speedup |
+|---|--:|--:|--:|
+| Site plan, 20 candidates | 0.018 s | 0.008 s | 2.4× |
+| Site plan, 2,000 candidates | 0.90 s | 0.25 s | 3.7× |
+| Site plan, 10,000 candidates | 3.93 s | 1.16 s | 3.4× |
+| Search area, 10,000 walks | 0.086 s | 0.029 s | 3.0× |
+| Search area, 1,000,000 walks | 8.52 s | 2.86 s | 3.0× |
+
+**Expect less from real devices.** Here, data never travels over the air, and all "devices" are equally fast. Wi-Fi
+adds delays that will cancel the gain for the shortest jobs. Nobody has measured version 5 on several physical
+devices yet. [Testing on real devices](docs/device-testing.md) describes how to; results are welcome.
+
+## Documentation
+
+- [Architecture](docs/architecture.md): how work is shared and how devices communicate
+- [Security](SECURITY.md): what the group code protects against, and what it doesn't
+- [Elevation data](docs/elevation-data.md): sources, terms, and limits
+- [Changelog](CHANGELOG.md), including how to move from version 4
+- API reference: **Product › Build Documentation** in Xcode
+
+## Origin and license
+
+Fog Machine was developed at the National Geospatial-Intelligence Agency (NGA) in collaboration with BIT Systems.
+The government has "unlimited rights" and is releasing this software to increase the impact of government
+investments by providing developers with the opportunity to take things in new directions. The software use,
+modification, and distribution rights are stipulated within the [MIT license](LICENSE).
+
+Contributions are welcome. See [CONTRIBUTING](CONTRIBUTING.md).

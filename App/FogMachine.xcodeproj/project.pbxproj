@@ -1,0 +1,383 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		F06000000000000000000101 /* FogMachine in Frameworks */ = {isa = PBXBuildFile; productRef = F06000000000000000000201 /* FogMachine */; };
+		F06000000000000000000102 /* FogTerrain in Frameworks */ = {isa = PBXBuildFile; productRef = F06000000000000000000202 /* FogTerrain */; };
+		F06000000000000000000103 /* FogTools in Frameworks */ = {isa = PBXBuildFile; productRef = F06000000000000000000203 /* FogTools */; };
+		F06000000000000000000104 /* SampleData in Resources */ = {isa = PBXBuildFile; fileRef = F06000000000000000000303 /* SampleData */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F06000000000000000000701 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F06000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F06000000000000000000501;
+			remoteInfo = FogMachineApp;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		F06000000000000000000301 /* Fog Machine.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Fog Machine.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		F06000000000000000000302 /* FogMachineUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FogMachineUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F06000000000000000000303 /* SampleData */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SampleData; path = ../SampleData; sourceTree = "<group>"; };
+		F06000000000000000000304 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F06000000000000000000305 /* macOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = macOS.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		F06000000000000000000401 /* FogMachineApp */ = {isa = PBXFileSystemSynchronizedRootGroup; path = FogMachineApp; sourceTree = "<group>"; };
+		F06000000000000000000402 /* FogMachineUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = FogMachineUITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F06000000000000000000602 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F06000000000000000000101 /* FogMachine in Frameworks */,
+				F06000000000000000000102 /* FogTerrain in Frameworks */,
+				F06000000000000000000103 /* FogTools in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F06000000000000000000605 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		F06000000000000000000403 = {
+			isa = PBXGroup;
+			children = (
+				F06000000000000000000401 /* FogMachineApp */,
+				F06000000000000000000402 /* FogMachineUITests */,
+				F06000000000000000000303 /* SampleData */,
+				F06000000000000000000304 /* Info.plist */,
+				F06000000000000000000305 /* macOS.entitlements */,
+				F06000000000000000000404 /* Products */,
+			);
+			indentWidth = 4;
+			sourceTree = "<group>";
+			tabWidth = 4;
+			usesTabs = 0;
+		};
+		F06000000000000000000404 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F06000000000000000000301 /* Fog Machine.app */,
+				F06000000000000000000302 /* FogMachineUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F06000000000000000000501 /* FogMachineApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F06000000000000000000902 /* Build configuration list for PBXNativeTarget "FogMachineApp" */;
+			buildPhases = (
+				F06000000000000000000601 /* Sources */,
+				F06000000000000000000602 /* Frameworks */,
+				F06000000000000000000603 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				F06000000000000000000401 /* FogMachineApp */,
+			);
+			name = FogMachineApp;
+			packageProductDependencies = (
+				F06000000000000000000201 /* FogMachine */,
+				F06000000000000000000202 /* FogTerrain */,
+				F06000000000000000000203 /* FogTools */,
+			);
+			productName = FogMachineApp;
+			productReference = F06000000000000000000301 /* Fog Machine.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F06000000000000000000502 /* FogMachineUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F06000000000000000000903 /* Build configuration list for PBXNativeTarget "FogMachineUITests" */;
+			buildPhases = (
+				F06000000000000000000604 /* Sources */,
+				F06000000000000000000605 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F06000000000000000000702 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				F06000000000000000000402 /* FogMachineUITests */,
+			);
+			name = FogMachineUITests;
+			productName = FogMachineUITests;
+			productReference = F06000000000000000000302 /* FogMachineUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F06000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					F06000000000000000000502 = {
+						TestTargetID = F06000000000000000000501;
+					};
+				};
+			};
+			buildConfigurationList = F06000000000000000000901 /* Build configuration list for PBXProject "FogMachine" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = F06000000000000000000403;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F06000000000000000000801 /* XCLocalSwiftPackageReference ".." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F06000000000000000000404 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F06000000000000000000501 /* FogMachineApp */,
+				F06000000000000000000502 /* FogMachineUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F06000000000000000000603 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F06000000000000000000104 /* SampleData in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F06000000000000000000601 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F06000000000000000000604 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F06000000000000000000702 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F06000000000000000000501 /* FogMachineApp */;
+			targetProxy = F06000000000000000000701 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		F06000000000000000001001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F06000000000000000001002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		F06000000000000000001003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = macOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog Machine";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 5.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.FogMachine;
+				PRODUCT_MODULE_NAME = FogMachineApp;
+				PRODUCT_NAME = "Fog Machine";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Debug;
+		};
+		F06000000000000000001004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = macOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog Machine";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 5.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.FogMachine;
+				PRODUCT_MODULE_NAME = FogMachineApp;
+				PRODUCT_NAME = "Fog Machine";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Release;
+		};
+		F06000000000000000001005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.FogMachine.UITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = FogMachineApp;
+			};
+			name = Debug;
+		};
+		F06000000000000000001006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.FogMachine.UITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = FogMachineApp;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F06000000000000000000901 /* Build configuration list for PBXProject "FogMachine" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F06000000000000000001001 /* Debug */,
+				F06000000000000000001002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F06000000000000000000902 /* Build configuration list for PBXNativeTarget "FogMachineApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F06000000000000000001003 /* Debug */,
+				F06000000000000000001004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F06000000000000000000903 /* Build configuration list for PBXNativeTarget "FogMachineUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F06000000000000000001005 /* Debug */,
+				F06000000000000000001006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		F06000000000000000000801 /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F06000000000000000000201 /* FogMachine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FogMachine;
+		};
+		F06000000000000000000202 /* FogTerrain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FogTerrain;
+		};
+		F06000000000000000000203 /* FogTools */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FogTools;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = F06000000000000000000001 /* Project object */;
+}
