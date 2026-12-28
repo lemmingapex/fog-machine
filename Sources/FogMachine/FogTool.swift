@@ -45,7 +45,9 @@ public protocol FogTool: Sendable {
 
     /// Cuts the job into pieces.
     ///
-    /// - Parameter pieces: A suggestion based on the size of the group. Returning more or fewer is fine.
+    /// - Parameters:
+    ///   - input: The whole job.
+    ///   - pieces: A suggestion based on the size of the group. Returning more or fewer is fine.
     func split(_ input: Input, into pieces: Int) throws -> [Work]
 
     /// Processes one piece. Long-running implementations should check for task cancellation.

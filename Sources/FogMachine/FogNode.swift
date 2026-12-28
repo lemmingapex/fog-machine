@@ -50,6 +50,7 @@ public actor FogNode {
 
     /// - Parameters:
     ///   - name: Shown to other people in the group.
+    ///   - transport: Connects this node to the others. Use each transport for one node only.
     ///   - tools: The tools this node can process work for.
     ///   - slots: How many pieces to process at once. Defaults to the number of processor cores.
     public init(name: String, transport: any Transport, tools: [any FogTool], slots: Int? = nil) {
@@ -145,7 +146,10 @@ public actor FogNode {
     /// Peers that join while the job is running help too. If a peer leaves, its unfinished pieces are processed
     /// by the others. Cancelling the surrounding task cancels the job everywhere.
     ///
-    /// - Parameter progress: Called after each finished piece, on an arbitrary thread.
+    /// - Parameters:
+    ///   - tool: Describes the job. Peers use their own instance of the same tool.
+    ///   - input: What to work on.
+    ///   - progress: Called after each finished piece, on an arbitrary thread.
     /// - Throws: Any error thrown by the tool on this node, `CancellationError`, or ``FogError``.
     public func run<Tool: FogTool>(
         _ tool: Tool,

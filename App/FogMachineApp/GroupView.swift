@@ -141,7 +141,7 @@ struct GroupView: View {
             Text("Elevation data")
         } footer: {
             Text(
-                "Only the device that starts a job needs the data. To download more, choose an area on one of the maps. Data: NASA SRTM and others, from Terrain Tiles by Mapzen."
+                "Only the device that starts a job needs the data. To download more, choose an area on one of the maps. SRTM data courtesy of the U.S. Geological Survey. Downloads: Terrain Tiles."
             )
         }
         .fileImporter(

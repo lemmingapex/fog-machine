@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift --version
+      - name: Check formatting
+        run: swift format lint --strict --recursive Sources Tests Examples App Package.swift
+      - name: Build
+        run: swift build --build-tests -Xswiftc -warnings-as-errors
+      - name: Test
+        run: swift test --skip-build -Xswiftc -warnings-as-errors
+
+  thread-sanitizer:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --sanitize=thread
+
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            destination: platform=macOS
+            action: build
+          - name: iOS
+            destination: platform=iOS Simulator,name=iPhone 18 Pro
+            action: test
+    name: app (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v7
+      # Optimized, because the demos do a lot of computing.
+      - run: >
+          xcodebuild -project App/FogMachine.xcodeproj -scheme FogMachineApp
+          -destination '${{ matrix.destination }}' SWIFT_OPTIMIZATION_LEVEL=-O
+          CODE_SIGN_IDENTITY=- ${{ matrix.action }}
