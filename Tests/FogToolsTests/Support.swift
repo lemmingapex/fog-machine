@@ -4,6 +4,7 @@ import FogMachine
 import FogTerrain
 import Foundation
 import Testing
+import Vision
 
 @testable import FogTools
 
@@ -73,4 +74,17 @@ func makePage(_ lines: [String], width: Int = 1200, height: Int = 800) throws ->
     }
     let image = try #require(context.makeImage())
     return try #require(MapImage.png(image))
+}
+
+extension Trait where Self == ConditionTrait {
+    /// Skips a test if Vision reports an error for a simple page. That happens on virtual machines such as GitHub's,
+    /// which can't load the model for accurate recognition. If Vision returns the wrong text, the test still fails.
+    static var needsTextRecognition: Self {
+        .enabled("Vision can't recognize text on this machine") {
+            var request = RecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            let page = try makePage(["Hello"])
+            return (try? await request.perform(on: page)) != nil
+        }
+    }
 }

@@ -7,7 +7,7 @@ import Testing
 struct DocumentScanTests {
     typealias Document = DocumentScanTool.Document
 
-    @Test func readsPagesInOrder() async throws {
+    @Test(.needsTextRecognition) func readsPagesInOrder() async throws {
         let documents = [
             Document(
                 name: "1",
@@ -19,6 +19,7 @@ struct DocumentScanTests {
         let input = DocumentScanTool.Input(documents: documents, languages: ["en-US"])
         let pages = try await run(DocumentScanTool(), input: input, nodes: 2).output
         #expect(pages.map(\.name) == ["1", "2", "3"])
+        #expect(pages[0].problem == nil)
         #expect(pages[0].lines == ["Shelter inventory", "Blankets 42", "Water 300 liters"])
         #expect(pages[0].confidence > 0.3)
         #expect(pages[1].problem != nil && pages[1].lines.isEmpty)
@@ -54,7 +55,7 @@ struct DocumentScanTests {
         #expect(pages.allSatisfy { $0.problem != nil })
     }
 
-    @Test func imagesThatVisionRefusesDontStopTheOthers() async throws {
+    @Test(.needsTextRecognition) func imagesThatVisionRefusesDontStopTheOthers() async throws {
         let documents = [
             Document(name: "tiny", data: try makePage([], width: 1, height: 1)),
             Document(name: "page", data: try makePage(["Bring a headlamp"])),
@@ -62,6 +63,7 @@ struct DocumentScanTests {
         let pages = try await run(DocumentScanTool(), input: .init(documents: documents), nodes: 1).output
         #expect(pages.map(\.name) == ["tiny", "page"])
         #expect(pages[0].lines.isEmpty)
+        #expect(pages[1].problem == nil)
         #expect(pages[1].lines == ["Bring a headlamp"])
     }
 
